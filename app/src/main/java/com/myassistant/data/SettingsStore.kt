@@ -1,0 +1,241 @@
+package com.myassistant.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.myassistant.control.UiPolicy
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
+enum class ReplyLanguage(val label: String) { SAME("Same as me"), HINDI("Hindi"), ENGLISH("English") }
+
+data class Settings(
+    val assistantName: String = "Jarvis",
+    val replyLanguage: ReplyLanguage = ReplyLanguage.SAME,
+    val personality: String = "Short and friendly",
+    val enabled: Boolean = true,
+    val speechLocale: String = "hi-IN",
+    /** Claude model. The other providers have their own model fields below. */
+    val model: String = Provider.CLAUDE.defaultModel,
+    val geminiModel: String = Provider.GEMINI.defaultModel,
+    val groqModel: String = Provider.GROQ.defaultModel,
+    val openRouterModel: String = Provider.OPENROUTER.defaultModel,
+    /** Names of Provider values, first one is tried first. */
+    val providerOrder: List<String> = Provider.defaultOrder,
+    val disabledProviders: Set<String> = emptySet(),
+    val allowedApps: Set<String> = UiPolicy.defaultAllowed,
+    val dmCap: Int = 20,
+    val followCap: Int = 20,
+    /** Name of an installed text-to-speech voice. Empty means the phone's default for the language. */
+    val ttsVoice: String = "",
+    val ttsRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
+    /** Speak in the owner's cloned voice when one exists. Off means the phone's voice only. */
+    val useClonedVoice: Boolean = true,
+    /** Id of the voice at the provider. Empty until Voice Studio has created one. */
+    val cloneVoiceId: String = "",
+    /** The owner confirmed in Voice Studio that the voice is their own. Reset when the voice is deleted. */
+    val voiceConsent: Boolean = false,
+    val voiceModel: String = "eleven_multilingual_v2",
+    val voiceStability: Float = 0.5f,
+    val voiceSimilarity: Float = 0.8f,
+    /** Ids of skills (see SkillCatalog) the owner switched off on the Skills screen. */
+    val disabledSkills: Set<String> = emptySet(),
+    /** Background wake word (Porcupine). Off until the owner turns it on and adds a Picovoice key. */
+    val wakeEnabled: Boolean = false,
+    val wakeSensitivity: Float = 0.5f,
+    /** A custom .ppn file was imported (kept as wake.ppn). Otherwise the built-in "Jarvis" word is used. */
+    val wakeCustomPpn: Boolean = false,
+    /** Send Claude requests through the owner's own proxy, so the Anthropic key is not on the phone. */
+    val proxyEnabled: Boolean = false,
+    val proxyUrl: String = ""
+) {
+    fun modelFor(provider: Provider): String = when (provider) {
+        Provider.CLAUDE -> model
+        Provider.GEMINI -> geminiModel
+        Provider.GROQ -> groqModel
+        Provider.OPENROUTER -> openRouterModel
+    }.trim().ifEmpty { provider.defaultModel }
+
+    fun withModel(provider: Provider, value: String): Settings = when (provider) {
+        Provider.CLAUDE -> copy(model = value)
+        Provider.GEMINI -> copy(geminiModel = value)
+        Provider.GROQ -> copy(groqModel = value)
+        Provider.OPENROUTER -> copy(openRouterModel = value)
+    }
+
+    /** All providers in the saved order, with any missing ones added at the end. */
+    fun orderedProviders(): List<Provider> {
+        val saved = providerOrder.mapNotNull { Provider.byName(it) }.distinct()
+        return saved + Provider.entries.filterNot { it in saved }
+    }
+}
+
+class SettingsStore(private val context: Context) {
+    private object Keys {
+        val name = stringPreferencesKey("name")
+        val language = stringPreferencesKey("language")
+        val personality = stringPreferencesKey("personality")
+        val enabled = booleanPreferencesKey("enabled")
+        val speechLocale = stringPreferencesKey("speech_locale")
+        val model = stringPreferencesKey("model")
+        val geminiModel = stringPreferencesKey("model_gemini")
+        val groqModel = stringPreferencesKey("model_groq")
+        val openRouterModel = stringPreferencesKey("model_openrouter")
+        val providerOrder = stringPreferencesKey("provider_order")
+        val disabledProviders = stringSetPreferencesKey("disabled_providers")
+        val allowedApps = stringSetPreferencesKey("allowed_apps")
+        val dmCap = intPreferencesKey("dm_cap")
+        val followCap = intPreferencesKey("follow_cap")
+        val ttsVoice = stringPreferencesKey("tts_voice")
+        val ttsRate = floatPreferencesKey("tts_rate")
+        val ttsPitch = floatPreferencesKey("tts_pitch")
+        val useClonedVoice = booleanPreferencesKey("use_cloned_voice")
+        val cloneVoiceId = stringPreferencesKey("clone_voice_id")
+        val voiceConsent = booleanPreferencesKey("voice_consent")
+        val voiceModel = stringPreferencesKey("voice_model")
+        val voiceStability = floatPreferencesKey("voice_stability")
+        val voiceSimilarity = floatPreferencesKey("voice_similarity")
+        val disabledSkills = stringSetPreferencesKey("disabled_skills")
+        val wakeEnabled = booleanPreferencesKey("wake_enabled")
+        val wakeSensitivity = floatPreferencesKey("wake_sensitivity")
+        val wakeCustomPpn = booleanPreferencesKey("wake_custom_ppn")
+        val proxyEnabled = booleanPreferencesKey("proxy_enabled")
+        val proxyUrl = stringPreferencesKey("proxy_url")
+    }
+
+    val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
+
+    private fun Preferences.toSettings(): Settings {
+        val p = this
+        val d = Settings()
+        return Settings(
+            assistantName = p[Keys.name] ?: d.assistantName,
+            replyLanguage = ReplyLanguage.entries.firstOrNull { it.name == p[Keys.language] } ?: d.replyLanguage,
+            personality = p[Keys.personality] ?: d.personality,
+            enabled = p[Keys.enabled] ?: d.enabled,
+            speechLocale = p[Keys.speechLocale] ?: d.speechLocale,
+            model = p[Keys.model] ?: d.model,
+            geminiModel = p[Keys.geminiModel] ?: d.geminiModel,
+            groqModel = p[Keys.groqModel] ?: d.groqModel,
+            openRouterModel = p[Keys.openRouterModel] ?: d.openRouterModel,
+            providerOrder = p[Keys.providerOrder]?.split(",")?.filter { it.isNotBlank() } ?: d.providerOrder,
+            disabledProviders = p[Keys.disabledProviders] ?: d.disabledProviders,
+            allowedApps = p[Keys.allowedApps] ?: d.allowedApps,
+            dmCap = p[Keys.dmCap] ?: d.dmCap,
+            followCap = p[Keys.followCap] ?: d.followCap,
+            ttsVoice = p[Keys.ttsVoice] ?: d.ttsVoice,
+            ttsRate = p[Keys.ttsRate] ?: d.ttsRate,
+            ttsPitch = p[Keys.ttsPitch] ?: d.ttsPitch,
+            useClonedVoice = p[Keys.useClonedVoice] ?: d.useClonedVoice,
+            cloneVoiceId = p[Keys.cloneVoiceId] ?: d.cloneVoiceId,
+            voiceConsent = p[Keys.voiceConsent] ?: d.voiceConsent,
+            voiceModel = p[Keys.voiceModel] ?: d.voiceModel,
+            voiceStability = p[Keys.voiceStability] ?: d.voiceStability,
+            voiceSimilarity = p[Keys.voiceSimilarity] ?: d.voiceSimilarity,
+            disabledSkills = p[Keys.disabledSkills] ?: d.disabledSkills,
+            wakeEnabled = p[Keys.wakeEnabled] ?: d.wakeEnabled,
+            wakeSensitivity = p[Keys.wakeSensitivity] ?: d.wakeSensitivity,
+            wakeCustomPpn = p[Keys.wakeCustomPpn] ?: d.wakeCustomPpn,
+            proxyEnabled = p[Keys.proxyEnabled] ?: d.proxyEnabled,
+            proxyUrl = p[Keys.proxyUrl] ?: d.proxyUrl
+        )
+    }
+
+    suspend fun save(s: Settings) {
+        context.dataStore.edit { p -> write(p, s) }
+    }
+
+    private fun write(p: androidx.datastore.preferences.core.MutablePreferences, s: Settings) {
+        run {
+            p[Keys.name] = s.assistantName
+            p[Keys.language] = s.replyLanguage.name
+            p[Keys.personality] = s.personality
+            p[Keys.enabled] = s.enabled
+            p[Keys.speechLocale] = s.speechLocale
+            p[Keys.model] = s.model
+            p[Keys.geminiModel] = s.geminiModel
+            p[Keys.groqModel] = s.groqModel
+            p[Keys.openRouterModel] = s.openRouterModel
+            p[Keys.providerOrder] = s.providerOrder.joinToString(",")
+            p[Keys.disabledProviders] = s.disabledProviders
+            p[Keys.allowedApps] = s.allowedApps
+            p[Keys.dmCap] = s.dmCap
+            p[Keys.followCap] = s.followCap
+            p[Keys.ttsVoice] = s.ttsVoice
+            p[Keys.ttsRate] = s.ttsRate
+            p[Keys.ttsPitch] = s.ttsPitch
+            p[Keys.useClonedVoice] = s.useClonedVoice
+            p[Keys.cloneVoiceId] = s.cloneVoiceId
+            p[Keys.voiceConsent] = s.voiceConsent
+            p[Keys.voiceModel] = s.voiceModel
+            p[Keys.voiceStability] = s.voiceStability
+            p[Keys.voiceSimilarity] = s.voiceSimilarity
+            p[Keys.disabledSkills] = s.disabledSkills
+            p[Keys.wakeEnabled] = s.wakeEnabled
+            p[Keys.wakeSensitivity] = s.wakeSensitivity
+            p[Keys.wakeCustomPpn] = s.wakeCustomPpn
+            p[Keys.proxyEnabled] = s.proxyEnabled
+            p[Keys.proxyUrl] = s.proxyUrl.trim()
+        }
+    }
+
+    /** Changes some fields of the stored settings without touching the rest. */
+    suspend fun update(change: (Settings) -> Settings) {
+        // Read and write inside one edit, so two quick updates cannot overwrite each other.
+        context.dataStore.edit { p -> write(p, change(p.toSettings())) }
+    }
+
+    @Suppress("DEPRECATION")
+    private val secrets: SharedPreferences by lazy {
+        val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            context,
+            "secrets",
+            key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    /** Keys live only in encrypted storage. Claude's key keeps the name used by earlier phases. */
+    private fun prefName(provider: Provider) = if (provider == Provider.CLAUDE) "api_key" else "key_${provider.name}"
+
+    fun key(provider: Provider): String = secrets.getString(prefName(provider), "").orEmpty()
+
+    fun setKey(provider: Provider, value: String) {
+        secrets.edit().putString(prefName(provider), value.trim()).apply()
+    }
+
+    /** The voice provider's key (ElevenLabs). Stored encrypted like the AI keys. Call off the main thread. */
+    fun voiceKey(): String = secrets.getString("key_voice", "").orEmpty()
+
+    fun setVoiceKey(value: String) {
+        secrets.edit().putString("key_voice", value.trim()).apply()
+    }
+
+    /** Picovoice AccessKey for the wake word. Encrypted like the other keys. */
+    fun wakeKey(): String = secrets.getString("key_wake", "").orEmpty()
+
+    fun setWakeKey(value: String) {
+        secrets.edit().putString("key_wake", value.trim()).apply()
+    }
+
+    /** Shared secret that proves to the owner's proxy that the request comes from this phone. */
+    fun proxyToken(): String = secrets.getString("proxy_token", "").orEmpty()
+
+    fun setProxyToken(value: String) {
+        secrets.edit().putString("proxy_token", value.trim()).apply()
+    }
+}
