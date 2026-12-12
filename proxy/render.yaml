@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: myassistant-proxy
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: APP_TOKEN
+        generateValue: true
+      - key: ALLOWED_MODELS
+        value: claude-sonnet-5-5
