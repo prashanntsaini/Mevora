@@ -72,7 +72,13 @@ enum class Status(val label: String) {
     CONFIRMING("Haan ya nahi?")
 }
 
-data class Entry(val command: String, val reply: String, val actions: List<String>)
+data class Entry(
+    val command: String,
+    val reply: String,
+    val actions: List<String>,
+    /** When the reply arrived. The newest reply is typed out on screen only for a moment after this. */
+    val at: Long = System.currentTimeMillis()
+)
 
 data class HomeState(
     val status: Status = Status.IDLE,
@@ -112,6 +118,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private var answer: CompletableDeferred<Boolean>? = null
 
     val state = MutableStateFlow(HomeState())
+
+    /** True from the moment a command starts until it is completely finished (also after STOP). */
+    val active = MutableStateFlow(false)
+    private val stopper: () -> Unit = { stop() }
     val settings: StateFlow<Settings> =
         app.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
 
@@ -216,6 +226,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { app.settings.save(settings) }
     }
 
+    /** Changes the newest stored settings (not a stale copy), so other screens' changes are not overwritten. */
+    fun update(change: (Settings) -> Settings) {
+        viewModelScope.launch { app.settings.update(change) }
+    }
+
     /** Settings > Look > Preview: every state for two seconds, using the look currently on the Settings screen. */
     fun previewVisual(look: Settings) {
         visual.applyLook(look)
@@ -223,7 +238,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     init {
-        app.stopHandler = { stop() }
+        app.stopHandler = stopper
         tools.onToolStart = { name -> visual.setStatusLine(ToolStatus.line(name)) }
         claudeClient.routeProvider = {
             val s = settings.value
@@ -328,6 +343,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun beginTask() {
+        active.value = true
         app.taskActive = true
         if (app.hasPermission(Manifest.permission.RECORD_AUDIO)) {
             runCatching { app.startService(Intent(app, TaskService::class.java)) }
@@ -335,6 +351,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun endTask() {
+        active.value = false
         app.taskActive = false
         visual.reset()
         AssistantAccessibilityService.instance?.hideOverlay()
@@ -457,7 +474,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
-        app.stopHandler = null
+        if (app.stopHandler === stopper) app.stopHandler = null
         endTask()
         voice.stop()
         speaker.shutdown()

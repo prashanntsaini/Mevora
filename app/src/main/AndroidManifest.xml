@@ -68,6 +68,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- The assistant gesture and the wake word open this see-through screen, not the whole app. -->
+        <activity
+            android:name=".assist.AssistOverlayActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MyAssistant.Overlay"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
         <service
             android:name=".assist.AssistService"
             android:exported="true"

@@ -25,6 +25,9 @@ enum class GlowStyle(val label: String) { BOTTOM_GLOW("Bottom glow"), EDGE_GLOW(
 
 enum class VisualTheme(val label: String) { AUTO("Auto"), LIGHT("Light"), DARK("Dark") }
 
+/** Which wake word engine listens in the background. OFFLINE needs no account or key. */
+enum class WakeEngineType(val label: String) { OFFLINE("Offline (no key)"), PICOVOICE("Picovoice (needs key)") }
+
 data class Settings(
     val assistantName: String = "Jarvis",
     val replyLanguage: ReplyLanguage = ReplyLanguage.SAME,
@@ -59,6 +62,7 @@ data class Settings(
     val disabledSkills: Set<String> = emptySet(),
     /** Background wake word (Porcupine). Off until the owner turns it on and adds a Picovoice key. */
     val wakeEnabled: Boolean = false,
+    val wakeEngine: WakeEngineType = WakeEngineType.OFFLINE,
     val wakeSensitivity: Float = 0.5f,
     /** A custom .ppn file was imported (kept as wake.ppn). Otherwise the built-in "Jarvis" word is used. */
     val wakeCustomPpn: Boolean = false,
@@ -121,6 +125,7 @@ class SettingsStore(private val context: Context) {
         val voiceSimilarity = floatPreferencesKey("voice_similarity")
         val disabledSkills = stringSetPreferencesKey("disabled_skills")
         val wakeEnabled = booleanPreferencesKey("wake_enabled")
+        val wakeEngine = stringPreferencesKey("wake_engine")
         val wakeSensitivity = floatPreferencesKey("wake_sensitivity")
         val wakeCustomPpn = booleanPreferencesKey("wake_custom_ppn")
         val proxyEnabled = booleanPreferencesKey("proxy_enabled")
@@ -160,6 +165,7 @@ class SettingsStore(private val context: Context) {
             voiceSimilarity = p[Keys.voiceSimilarity] ?: d.voiceSimilarity,
             disabledSkills = p[Keys.disabledSkills] ?: d.disabledSkills,
             wakeEnabled = p[Keys.wakeEnabled] ?: d.wakeEnabled,
+            wakeEngine = WakeEngineType.entries.firstOrNull { it.name == p[Keys.wakeEngine] } ?: d.wakeEngine,
             wakeSensitivity = p[Keys.wakeSensitivity] ?: d.wakeSensitivity,
             wakeCustomPpn = p[Keys.wakeCustomPpn] ?: d.wakeCustomPpn,
             proxyEnabled = p[Keys.proxyEnabled] ?: d.proxyEnabled,
@@ -199,6 +205,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.voiceSimilarity] = s.voiceSimilarity
             p[Keys.disabledSkills] = s.disabledSkills
             p[Keys.wakeEnabled] = s.wakeEnabled
+            p[Keys.wakeEngine] = s.wakeEngine.name
             p[Keys.wakeSensitivity] = s.wakeSensitivity
             p[Keys.wakeCustomPpn] = s.wakeCustomPpn
             p[Keys.proxyEnabled] = s.proxyEnabled

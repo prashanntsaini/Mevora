@@ -39,4 +39,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Wake word engine (Picovoice Porcupine). Resolved from Maven Central.
     implementation("ai.picovoice:porcupine-android:3.0.2")
+    // Offline wake word that needs no account or key (Vosk). JNA must be the AAR variant on Android.
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47")
 }

@@ -6,14 +6,13 @@ import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
-import com.myassistant.MainActivity
 import com.myassistant.wake.WakeService
 
 /**
  * Lets My Assistant be chosen as the phone's default digital assistant (Settings > Apps > Default apps >
  * Digital assistant app), the same way Gemini is. After that, the system gesture for the assistant
- * (power button long press, or home/corner swipe, depending on the phone) opens My Assistant and starts
- * listening, even when the app is closed. No wake word, no running service and no extra permission needed.
+ * (power button long press, or home/corner swipe, depending on the phone) shows the assistant over the current
+ * screen and starts listening, even when the app is closed. No wake word, no running service and no extra permission needed.
  */
 class AssistService : VoiceInteractionService()
 
@@ -25,8 +24,9 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         runCatching {
+            // A see-through screen over whatever is open, not the whole app (like Gemini).
             startAssistantActivity(
-                Intent(context, MainActivity::class.java)
+                Intent(context, AssistOverlayActivity::class.java)
                     .setAction(WakeService.ACTION_LISTEN)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
