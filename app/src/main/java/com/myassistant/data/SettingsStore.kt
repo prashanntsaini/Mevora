@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -14,11 +13,17 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.myassistant.control.UiPolicy
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 enum class ReplyLanguage(val label: String) { SAME("Same as me"), HINDI("Hindi"), ENGLISH("English") }
+
+/** How the assistant screen looks while it is active (Settings > Look). */
+enum class GlowStyle(val label: String) { BOTTOM_GLOW("Bottom glow"), EDGE_GLOW("Edge glow"), ORB("Orb") }
+
+enum class VisualTheme(val label: String) { AUTO("Auto"), LIGHT("Light"), DARK("Dark") }
 
 data class Settings(
     val assistantName: String = "Jarvis",
@@ -59,7 +64,14 @@ data class Settings(
     val wakeCustomPpn: Boolean = false,
     /** Send Claude requests through the owner's own proxy, so the Anthropic key is not on the phone. */
     val proxyEnabled: Boolean = false,
-    val proxyUrl: String = ""
+    val proxyUrl: String = "",
+    /** Phase 7A "Look": the colourful assistant screen. */
+    val glowStyle: GlowStyle = GlowStyle.BOTTOM_GLOW,
+    val glowIntensity: Float = 0.8f,
+    /** Off means reduced motion: the glow still follows your voice but flows very slowly. */
+    val visualAnimations: Boolean = true,
+    val showWords: Boolean = true,
+    val visualTheme: VisualTheme = VisualTheme.AUTO
 ) {
     fun modelFor(provider: Provider): String = when (provider) {
         Provider.CLAUDE -> model
@@ -113,14 +125,16 @@ class SettingsStore(private val context: Context) {
         val wakeCustomPpn = booleanPreferencesKey("wake_custom_ppn")
         val proxyEnabled = booleanPreferencesKey("proxy_enabled")
         val proxyUrl = stringPreferencesKey("proxy_url")
+        val glowStyle = stringPreferencesKey("glow_style")
+        val glowIntensity = floatPreferencesKey("glow_intensity")
+        val visualAnimations = booleanPreferencesKey("visual_animations")
+        val showWords = booleanPreferencesKey("show_words")
+        val visualTheme = stringPreferencesKey("visual_theme")
     }
 
-    val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
-
-    private fun Preferences.toSettings(): Settings {
-        val p = this
+    val settings: Flow<Settings> = context.dataStore.data.map { p ->
         val d = Settings()
-        return Settings(
+        Settings(
             assistantName = p[Keys.name] ?: d.assistantName,
             replyLanguage = ReplyLanguage.entries.firstOrNull { it.name == p[Keys.language] } ?: d.replyLanguage,
             personality = p[Keys.personality] ?: d.personality,
@@ -149,16 +163,17 @@ class SettingsStore(private val context: Context) {
             wakeSensitivity = p[Keys.wakeSensitivity] ?: d.wakeSensitivity,
             wakeCustomPpn = p[Keys.wakeCustomPpn] ?: d.wakeCustomPpn,
             proxyEnabled = p[Keys.proxyEnabled] ?: d.proxyEnabled,
-            proxyUrl = p[Keys.proxyUrl] ?: d.proxyUrl
+            proxyUrl = p[Keys.proxyUrl] ?: d.proxyUrl,
+            glowStyle = GlowStyle.entries.firstOrNull { it.name == p[Keys.glowStyle] } ?: d.glowStyle,
+            glowIntensity = p[Keys.glowIntensity] ?: d.glowIntensity,
+            visualAnimations = p[Keys.visualAnimations] ?: d.visualAnimations,
+            showWords = p[Keys.showWords] ?: d.showWords,
+            visualTheme = VisualTheme.entries.firstOrNull { it.name == p[Keys.visualTheme] } ?: d.visualTheme
         )
     }
 
     suspend fun save(s: Settings) {
-        context.dataStore.edit { p -> write(p, s) }
-    }
-
-    private fun write(p: androidx.datastore.preferences.core.MutablePreferences, s: Settings) {
-        run {
+        context.dataStore.edit { p ->
             p[Keys.name] = s.assistantName
             p[Keys.language] = s.replyLanguage.name
             p[Keys.personality] = s.personality
@@ -188,13 +203,17 @@ class SettingsStore(private val context: Context) {
             p[Keys.wakeCustomPpn] = s.wakeCustomPpn
             p[Keys.proxyEnabled] = s.proxyEnabled
             p[Keys.proxyUrl] = s.proxyUrl.trim()
+            p[Keys.glowStyle] = s.glowStyle.name
+            p[Keys.glowIntensity] = s.glowIntensity
+            p[Keys.visualAnimations] = s.visualAnimations
+            p[Keys.showWords] = s.showWords
+            p[Keys.visualTheme] = s.visualTheme.name
         }
     }
 
     /** Changes some fields of the stored settings without touching the rest. */
     suspend fun update(change: (Settings) -> Settings) {
-        // Read and write inside one edit, so two quick updates cannot overwrite each other.
-        context.dataStore.edit { p -> write(p, change(p.toSettings())) }
+        save(change(settings.first()))
     }
 
     @Suppress("DEPRECATION")

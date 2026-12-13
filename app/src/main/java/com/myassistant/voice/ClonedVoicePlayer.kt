@@ -76,4 +76,7 @@ class ClonedVoicePlayer(private val provider: VoiceProvider, private val cache: 
     fun stop() {
         current?.abort()
     }
+
+    /** Loudness of what is playing now, 0..1. */
+    fun level(): Float = current?.level() ?: 0f
 }

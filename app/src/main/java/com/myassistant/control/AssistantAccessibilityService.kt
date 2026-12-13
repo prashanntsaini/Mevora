@@ -2,20 +2,12 @@ package com.myassistant.control
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.graphics.Color
 import android.graphics.Path
-import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.myassistant.App
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -30,7 +22,6 @@ class AssistantAccessibilityService : AccessibilityService() {
     var lastPackage: String = ""
         private set
 
-    private var overlay: View? = null
     private val handler = Handler(Looper.getMainLooper())
     private var longPressed = false
     private var swallowingVolume = false
@@ -42,6 +33,7 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        app.overlayHost.sync()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -56,7 +48,7 @@ class AssistantAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        hideOverlay()
+        app.overlayHost.detach()
         instance = null
         super.onDestroy()
     }
@@ -82,46 +74,23 @@ class AssistantAccessibilityService : AccessibilityService() {
         return true
     }
 
-    /** Bottom banner over other apps, with STOP and, for confirmations, Haan and Nahi. */
+    /**
+     * Status line, question or STOP chip on the colourful assistant screen. The old plain banner is gone:
+     * [com.myassistant.visual.OverlayHost] now draws the glow and the card over any app, using this service.
+     */
     fun showOverlay(message: String, onAnswer: ((Boolean) -> Unit)? = null) {
-        hideOverlay()
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F0202030"))
-            setPadding(pad, pad, pad, pad)
-        }
-        box.addView(TextView(this).apply {
-            text = message
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            maxLines = 6
-        })
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun button(label: String, click: () -> Unit) = buttons.addView(Button(this).apply {
-            text = label
-            setOnClickListener { click() }
-        })
+        val visual = app.visual
         if (onAnswer != null) {
-            button("Haan") { onAnswer(true) }
-            button("Nahi") { onAnswer(false) }
+            visual.showQuestion(message, { onAnswer(true) }, { onAnswer(false) })
+        } else {
+            visual.setStatusLine(message)
+            visual.setStopChip(true)
         }
-        button("STOP") { app.requestStop() }
-        box.addView(buttons)
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.BOTTOM }
-        getSystemService(WindowManager::class.java).addView(box, params)
-        overlay = box
     }
 
     fun hideOverlay() {
-        overlay?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
-        overlay = null
+        app.visual.setStatusLine("")
+        app.visual.setStopChip(false)
     }
 
     suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->

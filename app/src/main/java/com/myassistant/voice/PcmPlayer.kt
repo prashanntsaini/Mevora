@@ -5,6 +5,8 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlinx.coroutines.delay
 import java.io.ByteArrayOutputStream
+import kotlin.math.log10
+import kotlin.math.sqrt
 
 /**
  * Plays 16-bit mono PCM while it is still arriving. Playback starts after a short pre-buffer so a slow
@@ -19,6 +21,10 @@ class PcmPlayer(private val sampleRate: Int) {
     private var framesWritten = 0L
     private val preBuffer = ByteArrayOutputStream()
     private val preBufferBytes = sampleRate * 2 * 250 / 1000 // 250 ms
+
+    // Loudness of every 20 ms of audio, so the glow can follow what is being heard (not what was just queued).
+    private val windowFrames = sampleRate / 50
+    private val loudness = FloatArray(512)
 
     private fun ensureTrack(): AudioTrack? {
         track?.let { return it }
@@ -83,7 +89,40 @@ class PcmPlayer(private val sampleRate: Int) {
         pushTo(t, data, length)
     }
 
+    private fun recordLoudness(data: ByteArray, length: Int) {
+        val bytesPerWindow = windowFrames * 2
+        val usable = length and 1.inv()
+        var offset = 0
+        var frame = framesWritten
+        while (offset < usable) {
+            val end = minOf(offset + bytesPerWindow, usable)
+            var sum = 0.0
+            var i = offset
+            while (i + 1 < end) {
+                val v = ((data[i + 1].toInt() shl 8) or (data[i].toInt() and 0xff)).toShort().toInt()
+                sum += v.toDouble() * v
+                i += 2
+            }
+            val n = (end - offset) / 2
+            if (n > 0) {
+                val rms = sqrt(sum / n)
+                val db = if (rms < 1.0) -90.0 else 20 * log10(rms / 32768.0)
+                loudness[((frame / windowFrames) % loudness.size).toInt()] = ((db + 52.0) / 42.0).coerceIn(0.0, 1.0).toFloat()
+            }
+            frame += n
+            offset = end
+        }
+    }
+
+    /** 0..1 loudness of the audio that is playing right now. */
+    fun level(): Float {
+        val t = synchronized(lock) { if (released || aborted) null else track } ?: return 0f
+        val head = try { t.playbackHeadPosition.toLong() and 0xFFFFFFFFL } catch (e: IllegalStateException) { return 0f }
+        return loudness[((head / windowFrames) % loudness.size).toInt()]
+    }
+
     private fun pushTo(t: AudioTrack, data: ByteArray, length: Int) {
+        recordLoudness(data, length)
         var offset = 0
         while (offset < length && !aborted) {
             val written = try {

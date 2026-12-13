@@ -27,6 +27,11 @@ class VoiceEngine(
     @Volatile var lastNote: String? = null
         private set
 
+    @Volatile private var clonedActive = false
+
+    /** 0..1 loudness of the cloned voice now playing, or -1 when the phone's own voice speaks (cannot be measured). */
+    fun level(): Float = if (clonedActive) cloned.level() else -1f
+
     companion object {
         private const val PAUSE_AFTER_ERROR_MS = 45_000L
         private const val MAX_CLONED_CHARS = 800 // very long replies go to the phone voice to protect the provider quota
@@ -44,6 +49,7 @@ class VoiceEngine(
             System.currentTimeMillis() < pausedUntil -> lastNote = "Phone ki awaaz (clone voice abhi chal nahi rahi)."
             else -> {
                 try {
+                    clonedActive = true
                     cloned.speak(key, s.cloneVoiceId, text, VoiceTuning(s.voiceModel, s.voiceStability, s.voiceSimilarity))
                     lastNote = null
                     return
@@ -54,6 +60,8 @@ class VoiceEngine(
                     currentCoroutineContext().ensureActive()
                     pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_ERROR_MS
                     lastNote = "Clone voice fail hui, phone ki awaaz use hui: ${e.message ?: e.javaClass.simpleName}"
+                } finally {
+                    clonedActive = false
                 }
             }
         }

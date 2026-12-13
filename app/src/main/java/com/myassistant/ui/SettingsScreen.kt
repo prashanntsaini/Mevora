@@ -43,9 +43,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myassistant.control.UiPolicy
+import com.myassistant.data.GlowStyle
 import com.myassistant.data.Provider
 import com.myassistant.data.ReplyLanguage
 import com.myassistant.data.Settings
+import com.myassistant.data.VisualTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +136,7 @@ fun SettingsScreen(viewModel: AssistantViewModel, onBack: () -> Unit, onPermissi
             }
             VoiceSection(draft, viewModel, onVoice) { draft = it }
             WakeSection(draft, wakeKey, { wakeKey = it }, viewModel) { draft = it }
+            LookSection(draft, viewModel) { draft = it }
             ProxySection(draft, proxyToken, { proxyToken = it }) { draft = it }
             Button(
                 modifier = Modifier.fillMaxWidth(),
@@ -383,5 +386,53 @@ private fun ProxySection(draft: Settings, token: String, onToken: (String) -> Un
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun LookSection(draft: Settings, viewModel: AssistantViewModel, onChange: (Settings) -> Unit) {
+    Text("Look (rangeen assistant screen)", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Jab assistant sun raha ho, soch raha ho ya bol raha ho, kisi bhi app ke upar rangeen glow aur ek chhota card dikhta hai. " +
+            "Dusri apps ke upar dikhne ke liye Accessibility ya \"Display over other apps\" on honi chahiye; nahi to ye app ke andar dikhta hai. " +
+            "Glow aapki live awaaz ke saath chalta hai. Android 13+ par shader se, purane phones par gradients se.",
+        style = MaterialTheme.typography.bodySmall
+    )
+    Text("Style")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlowStyle.entries.forEach { style ->
+            FilterChip(
+                selected = draft.glowStyle == style,
+                onClick = { onChange(draft.copy(glowStyle = style)) },
+                label = { Text(style.label) }
+            )
+        }
+    }
+    Text("Glow intensity: ${"%.0f".format(draft.glowIntensity * 100)}%")
+    Slider(value = draft.glowIntensity, onValueChange = { onChange(draft.copy(glowIntensity = it)) }, valueRange = 0.3f..1.0f)
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("Animation on (band karo = kam hilna-dulna)")
+        Switch(checked = draft.visualAnimations, onCheckedChange = { onChange(draft.copy(visualAnimations = it)) })
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("Meri baat screen par dikhao")
+        Switch(checked = draft.showWords, onCheckedChange = { onChange(draft.copy(showWords = it)) })
+    }
+    Text("Theme")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        VisualTheme.entries.forEach { theme ->
+            FilterChip(
+                selected = draft.visualTheme == theme,
+                onClick = { onChange(draft.copy(visualTheme = theme)) },
+                label = { Text(theme.label) }
+            )
+        }
+    }
+    Button(onClick = { viewModel.previewVisual(draft) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Preview (har state 2 second)")
+    }
+    Text(
+        "Preview mein Sunna, Sochna, Bolna, Haan/Nahi aur Error ek ke baad ek dikhte hain. Naam wahi dikhta hai jo upar Assistant name mein hai.",
+        style = MaterialTheme.typography.bodySmall
     )
 }

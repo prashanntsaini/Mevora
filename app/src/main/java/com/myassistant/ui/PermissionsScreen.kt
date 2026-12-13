@@ -128,22 +128,25 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 "Accessibility (screen control) " + if (control) "✓" else "✗",
                 "Apps में पढ़ने, tap करने और type करने के लिए, सिर्फ़ allowed apps में। / To operate allowed apps.\n" +
                     "Installed apps (या Downloaded apps) > My Assistant > On करें। " +
-                    "\"Restricted setting\" आए तो सबसे नीचे वाले steps करें। Banking app खोलते समय वो इसे बंद करने को कह सकती है।"
+                    "\"Restricted setting\" आए तो OK दबाओ, फिर नीचे \"App settings kholo\" दबाकर ऊपर दाएँ ⋮ > Allow restricted settings करो, और वापस आकर फिर On करो। " +
+                    "Banking app खोलते समय वो इसे बंद करने को कह सकती है।"
             ) {
                 if (!control) {
-                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                    Button(onClick = { launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
                         Text("Accessibility settings kholo")
                     }
+                    OutlinedButton(onClick = { openAppSettings() }) { Text("App settings kholo (Restricted fix)") }
                 }
             }
             val listener = remember(refresh) { NotificationStore.listenerEnabled(context) }
             Step(
                 "Notification access " + if (listener) "✓" else "✗",
                 "Notifications पढ़ने के लिए (banking और payment apps कभी नहीं पढ़ी जातीं)। / To read notifications. Banking and payment apps are never read.\n" +
-                    "Restricted setting आए तो नीचे वाले steps देखो।"
+                    "Restricted setting आए तो OK दबाओ, फिर \"App settings kholo\" > ⋮ > Allow restricted settings।"
             ) {
                 if (!listener) {
                     Button(onClick = { launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Notification access kholo") }
+                    OutlinedButton(onClick = { openAppSettings() }) { Text("App settings kholo (Restricted fix)") }
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -243,12 +246,22 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 OutlinedButton(onClick = { openAppSettings() }) { Text("App settings kholo") }
             }
             Step(
+                "Default assistant (Gemini की तरह)",
+                "इसे phone का default digital assistant बनाओ। फिर power button long press (या home/corner gesture) से " +
+                    "app बंद होने पर भी My Assistant खुलकर सुनने लगेगा। / Make this the default assistant so the system gesture opens it.\n" +
+                    "Default digital assistant app > My Assistant चुनो।"
+            ) {
+                Button(onClick = {
+                    launch(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                }) { Text("Default assistant chuno") }
+            }
+            Step(
                 "\"Restricted setting\" बोले तो",
-                "APK से install हुई app पर Android 13+ कुछ permissions रोक सकता है।\n" +
-                    "1. पहले permission या Accessibility एक बार on करने की कोशिश करो।\n" +
+                "APK से install हुई app पर Android 13+ कुछ permissions रोक सकता है। यह app का bug नहीं, Android की security है।\n" +
+                    "1. पहले Accessibility या Notification access एक बार on करने की कोशिश करो (\"Restricted setting\" आएगा, OK दबाओ)।\n" +
                     "2. नीचे App settings kholo दबाओ।\n" +
-                    "3. ऊपर दाएँ ⋮ menu > Allow restricted settings.\n" +
-                    "4. वापस आकर फिर on करो।\n\n" +
+                    "3. ऊपर दाएँ ⋮ menu > Allow restricted settings (यह option तभी दिखता है जब step 1 हो चुका हो)।\n" +
+                    "4. Phone lock/fingerprint माँगे तो दो। वापस आकर फिर on करो।\n\n" +
                     "Xiaomi: App info > Autostart on; Battery saver > No restrictions.\n" +
                     "Oppo/Realme: App info > Battery usage > Allow background activity; Auto launch on.\n" +
                     "Vivo: Battery > High background power usage > on; Autostart on.\n" +

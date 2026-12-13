@@ -123,9 +123,9 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
                     Switch(
                         checked = skill.id !in settings.disabledSkills,
                         onCheckedChange = { on ->
-                            viewModel.update {
-                                it.copy(disabledSkills = if (on) it.disabledSkills - skill.id else it.disabledSkills + skill.id)
-                            }
+                            viewModel.save(
+                                settings.copy(disabledSkills = if (on) settings.disabledSkills - skill.id else settings.disabledSkills + skill.id)
+                            )
                         }
                     )
                 }

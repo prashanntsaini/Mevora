@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,15 +57,7 @@ fun HomeScreen(
     var typed by rememberSaveable { mutableStateOf("") }
     val busy = remember(state.status) { state.status != Status.IDLE }
 
-    state.question?.let { question ->
-        AlertDialog(
-            onDismissRequest = { viewModel.answer(false) },
-            title = { Text("Confirm") },
-            text = { Text(question) },
-            confirmButton = { TextButton(onClick = { viewModel.answer(true) }) { Text("Haan") } },
-            dismissButton = { TextButton(onClick = { viewModel.answer(false) }) { Text("Nahi") } }
-        )
-    }
+    // The Haan / Nahi question is shown by the colourful assistant card (AssistantVisual), on every screen.
 
     Scaffold(
         topBar = {

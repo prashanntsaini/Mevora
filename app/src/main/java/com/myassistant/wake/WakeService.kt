@@ -142,15 +142,8 @@ class WakeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_WAKE_OFF) {
-            // Save the setting first. Stopping at once would cancel this scope (onDestroy) before the write
-            // finished, and listening would come back on the next app start.
-            scope.launch {
-                try {
-                    app.settings.update { it.copy(wakeEnabled = false) }
-                } finally {
-                    stopSelf()
-                }
-            }
+            scope.launch { app.settings.update { it.copy(wakeEnabled = false) } }
+            stopSelf()
             return START_NOT_STICKY
         }
         paused = app.isInForeground || app.taskActive
@@ -299,20 +292,22 @@ class WakeService : Service() {
         if (!masterOn) return
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
         main.post {
-            runCatching {
-                val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
-                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-                // Free the native tone player after the beep, otherwise every wake leaks one.
-                main.postDelayed({ tone.release() }, 400)
-            }
-            // Allowed from the background because the owner granted "Display over other apps".
-            runCatching {
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .setAction(ACTION_LISTEN)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                )
-            }
+            runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+            // The glow goes up first. Android 15 only lets an app with "Display over other apps" open its screen
+            // from the background while one of its overlay windows is visible.
+            runCatching { app.visual.wakePulse() }
+            main.postDelayed({
+                // Allowed from the background because the owner granted "Display over other apps".
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .setAction(ACTION_LISTEN)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    )
+                }
+            }, 150)
+            // If Android refused to open the app, do not leave a glow on screen that nobody is listening to.
+            main.postDelayed({ if (!app.taskActive) app.visual.reset() }, 5_000)
         }
     }
 

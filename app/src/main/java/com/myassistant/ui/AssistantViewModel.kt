@@ -34,6 +34,9 @@ import com.myassistant.data.Provider
 import com.myassistant.data.ReplyLanguage
 import com.myassistant.data.Settings
 import com.myassistant.device.Device
+import com.myassistant.visual.AssistantVisual
+import com.myassistant.visual.ToolStatus
+import com.myassistant.visual.VisualState
 import com.myassistant.voice.VoiceChoice
 import com.myassistant.wake.WakeService
 import org.json.JSONArray
@@ -93,6 +96,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     /** Memory, macros, reminders, calendar and phone toggles. The Skills screen reads and edits these too. */
     val device = Device(app, phone)
     private val tools = Tools(phone, ContactActions(app), CallActions(app, phone), SmsActions(app), ui, device, confirmer)
+    /** The colourful assistant screen. It lives in App so it also works before this screen exists. */
+    val visual: AssistantVisual = app.visual
     private val history = ChatHistory()
     private val claudeClient = ClaudeClient()
     private val openAiClient = OpenAiClient()
@@ -211,13 +216,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { app.settings.save(settings) }
     }
 
-    /** Changes only some fields, on top of what is stored right now (not on a possibly old copy). */
-    fun update(change: (Settings) -> Settings) {
-        viewModelScope.launch { app.settings.update(change) }
+    /** Settings > Look > Preview: every state for two seconds, using the look currently on the Settings screen. */
+    fun previewVisual(look: Settings) {
+        visual.applyLook(look)
+        visual.preview { visual.applyLook(app.latestSettings) }
     }
 
     init {
         app.stopHandler = { stop() }
+        tools.onToolStart = { name -> visual.setStatusLine(ToolStatus.line(name)) }
         claudeClient.routeProvider = {
             val s = settings.value
             if (s.proxyEnabled && s.proxyUrl.isNotBlank()) ClaudeRoute(s.proxyUrl.trim(), app.settings.proxyToken()) else null
@@ -244,6 +251,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private fun startCommand(typed: String?) {
         if (job?.isActive == true) return
         voice.stop()
+        visual.cancelPreview()
         beginTask()
         job = viewModelScope.launch {
             var command = typed.orEmpty()
@@ -255,8 +263,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 while (true) {
                     if (typed == null) {
                         state.update { it.copy(status = Status.LISTENING, partial = "") }
+                        visual.setState(VisualState.LISTENING)
+                        visual.setText("")
+                        visual.setStatusLine("")
                         command = try {
-                            speech.listen(current.speechLocale) { text -> state.update { it.copy(partial = text) } }
+                            speech.listen(
+                                current.speechLocale,
+                                onPartial = { text ->
+                                    state.update { it.copy(partial = text) }
+                                    visual.setText(text)
+                                },
+                                onLevel = { visual.setLevel(it) }
+                            )
                         } catch (e: SpeechException) {
                             // Silence after a follow-up question just ends the conversation.
                             if (followUps > 0) break else throw e
@@ -267,6 +285,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     ui.newCommand(current)
                     tools.disabled = SkillCatalog.disabledTools(current.disabledSkills)
                     state.update { it.copy(status = Status.THINKING, partial = command) }
+                    visual.setLevel(0f)
+                    visual.setState(VisualState.THINKING)
+                    visual.setText(command)
+                    visual.setStatusLine("Soch raha hoon…")
                     // A macro is matched on the exact phrase and then run by the AI with the usual confirmations.
                     val macro = if ("macros" in current.disabledSkills) null
                     else withContext(Dispatchers.IO) { device.memory.macroFor(command) }
@@ -297,6 +319,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                visual.flashError()
                 say(command, e.message ?: "Kuch galat ho gaya.", actions)
             }
             state.update { it.copy(status = Status.IDLE, partial = "") }
@@ -313,6 +336,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun endTask() {
         app.taskActive = false
+        visual.reset()
         AssistantAccessibilityService.instance?.hideOverlay()
         app.stopService(Intent(app, TaskService::class.java))
     }
@@ -334,7 +358,30 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun say(command: String, reply: String, actions: List<String>) {
         record(command, reply, actions)
         state.update { it.copy(status = Status.SPEAKING) }
-        voice.speakAndWait(reply)
+        visual.setState(VisualState.SPEAKING)
+        visual.setText(reply)
+        visual.setStatusLine("")
+        coroutineScope {
+            // The glow follows the audio that is playing; the phone's own voice cannot be measured, so it moves gently.
+            val meter = launch {
+                while (isActive) {
+                    val l = voice.level()
+                    if (l < 0f) {
+                        visual.setFakeLevel(true)
+                    } else {
+                        visual.setFakeLevel(false)
+                        visual.setLevel(l)
+                    }
+                    delay(33)
+                }
+            }
+            try {
+                voice.speakAndWait(reply)
+            } finally {
+                meter.cancel()
+            }
+        }
+        visual.setState(VisualState.IDLE)
         state.update { it.copy(status = Status.IDLE, voiceNote = voice.lastNote) }
     }
 
@@ -348,31 +395,49 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         val result = CompletableDeferred<Boolean>()
         answer = result
         state.update { it.copy(status = Status.CONFIRMING, question = question, partial = "") }
-        AssistantAccessibilityService.instance?.showOverlay(question) { answer(it) }
-        voice.speakAndWait(question)
+        visual.showQuestion(question, { answer(true) }, { answer(false) })
+        val speaking = launch { voice.speakAndWait(question) }
+        // A tap on Haan or Nahi while the question is still being read out stops the reading at once.
+        val watcher = launch {
+            result.await()
+            speaking.cancel()
+        }
         val listening = launch {
+            speaking.join()
+            if (result.isCompleted) return@launch
             delay(300)
-            try {
-                val heard = speech.listen(current.speechLocale) { text -> state.update { it.copy(partial = text) } }
-                when (Confirmation.parse(heard)) {
-                    Confirmation.Answer.YES -> result.complete(true)
-                    Confirmation.Answer.NO -> result.complete(false)
-                    Confirmation.Answer.UNCLEAR -> Unit // Wait for a button.
+            // A few tries: an unclear answer is not a yes, and the buttons stay on screen meanwhile.
+            repeat(3) {
+                if (result.isCompleted) return@launch
+                try {
+                    val heard = speech.listen(
+                        current.speechLocale,
+                        onPartial = { text -> state.update { it.copy(partial = text) } },
+                        onLevel = { visual.setLevel(it) }
+                    )
+                    when (Confirmation.parse(heard)) {
+                        Confirmation.Answer.YES -> { result.complete(true); return@launch }
+                        Confirmation.Answer.NO -> { result.complete(false); return@launch }
+                        Confirmation.Answer.UNCLEAR -> Unit
+                    }
+                } catch (e: SpeechException) {
+                    // Nothing heard: the buttons are still on screen.
                 }
-            } catch (e: SpeechException) {
-                // Nothing heard: the buttons are still on screen.
             }
         }
         try {
+            speaking.join()
             withTimeoutOrNull(30_000) { result.await() } ?: false
         } finally {
+            watcher.cancel()
+            speaking.cancel()
             listening.cancel()
             voice.stop()
             answer = null
-            AssistantAccessibilityService.instance?.hideOverlay()
             // After STOP this block still runs; do not leave the screen looking busy.
-            val next = if (isActive) Status.THINKING else Status.IDLE
-            state.update { it.copy(status = next, question = null, partial = "") }
+            val alive = isActive
+            visual.endQuestion(if (alive) VisualState.THINKING else VisualState.IDLE)
+            state.update { it.copy(status = if (alive) Status.THINKING else Status.IDLE, question = null, partial = "") }
         }
     }
 
@@ -383,6 +448,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         voice.stop()
         endTask()
         state.update { it.copy(status = Status.IDLE, partial = "", question = null) }
+        visual.flashError()
     }
 
     fun clearLog() {
