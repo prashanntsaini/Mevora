@@ -216,7 +216,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
     fun createVoice() {
         if (working()) return
         val s = settings.value
-        val key = voiceKey()
+        val key = app.settings.voiceKeyFor(s)
         val files = samples.files()
         val total = state.value.totalSeconds
         when {
@@ -251,7 +251,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
     fun previewVoice(text: String) {
         if (working()) return
         val s = settings.value
-        val key = voiceKey()
+        val key = app.settings.voiceKeyFor(s)
         when {
             s.cloneVoiceId.isBlank() -> return say("Abhi koi clone awaaz nahi hai.")
             key.isBlank() -> return say("ElevenLabs API key daalo.")
@@ -287,7 +287,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
         job?.cancel()
         stopPlayback()
         val s = settings.value
-        val key = voiceKey()
+        val key = app.settings.voiceKeyFor(s)
         state.update { it.copy(busy = "Delete ho raha hai...", message = null) }
         job = viewModelScope.launch {
             var remote = "Phone se samples aur cache delete ho gaye."

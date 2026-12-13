@@ -26,7 +26,8 @@ import com.myassistant.actions.hasPermission
 class SystemToggles(private val context: Context, private val phone: PhoneActions) {
     private val audio get() = context.getSystemService(AudioManager::class.java)
 
-    fun toggle(setting: String, value: String, stream: String): ActionResult { return try {
+    fun toggle(setting: String, value: String, stream: String): ActionResult {
+        return try {
         when (setting.lowercase().trim()) {
             "flashlight", "torch" -> flashlight(isOn(value) ?: return needOnOff("flashlight"))
             "wifi", "wi-fi" -> wifi(isOn(value) ?: return needOnOff("wifi"))
@@ -38,7 +39,8 @@ class SystemToggles(private val context: Context, private val phone: PhoneAction
         }
     } catch (e: SecurityException) {
         ActionResult(false, "Android refused: ${e.message}")
-    } }
+    }
+    }
 
     private fun isOn(value: String): Boolean? = when (value.lowercase().trim()) {
         "on", "true", "enable", "enabled", "yes", "chalu" -> true

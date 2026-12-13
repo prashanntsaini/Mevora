@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -14,11 +13,20 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.myassistant.control.UiPolicy
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 enum class ReplyLanguage(val label: String) { SAME("Same as me"), HINDI("Hindi"), ENGLISH("English") }
+
+/** How the assistant screen looks while it is active (Settings > Look). */
+enum class GlowStyle(val label: String) { BOTTOM_GLOW("Bottom glow"), EDGE_GLOW("Edge glow"), ORB("Orb") }
+
+enum class VisualTheme(val label: String) { AUTO("Auto"), LIGHT("Light"), DARK("Dark") }
+
+/** Which wake word engine listens in the background. OFFLINE needs no account or key. */
+enum class WakeEngineType(val label: String) { OFFLINE("Offline (no key)"), PICOVOICE("Picovoice (needs key)") }
 
 data class Settings(
     val assistantName: String = "Jarvis",
@@ -54,13 +62,24 @@ data class Settings(
     val disabledSkills: Set<String> = emptySet(),
     /** Background wake word (Porcupine). Off until the owner turns it on and adds a Picovoice key. */
     val wakeEnabled: Boolean = false,
+    val wakeEngine: WakeEngineType = WakeEngineType.OFFLINE,
     val wakeSensitivity: Float = 0.5f,
     /** A custom .ppn file was imported (kept as wake.ppn). Otherwise the built-in "Jarvis" word is used. */
     val wakeCustomPpn: Boolean = false,
     /** Send Claude requests through the owner's own proxy, so the Anthropic key is not on the phone. */
     val proxyEnabled: Boolean = false,
-    val proxyUrl: String = ""
+    val proxyUrl: String = "",
+    /** Phase 7A "Look": the colourful assistant screen. */
+    val glowStyle: GlowStyle = GlowStyle.BOTTOM_GLOW,
+    val glowIntensity: Float = 0.8f,
+    /** Off means reduced motion: the glow still follows your voice but flows very slowly. */
+    val visualAnimations: Boolean = true,
+    val showWords: Boolean = true,
+    val visualTheme: VisualTheme = VisualTheme.AUTO
 ) {
+    /** Server mode: every AI and voice request goes through the owner's Render server, which holds all the keys. */
+    val serverMode: Boolean get() = proxyEnabled && proxyUrl.isNotBlank()
+
     fun modelFor(provider: Provider): String = when (provider) {
         Provider.CLAUDE -> model
         Provider.GEMINI -> geminiModel
@@ -81,6 +100,9 @@ data class Settings(
         return saved + Provider.entries.filterNot { it in saved }
     }
 }
+
+/** Stands in for an API key when the server holds the real keys. It is never sent anywhere. */
+const val SERVER_KEY = "via-server"
 
 class SettingsStore(private val context: Context) {
     private object Keys {
@@ -109,18 +131,21 @@ class SettingsStore(private val context: Context) {
         val voiceSimilarity = floatPreferencesKey("voice_similarity")
         val disabledSkills = stringSetPreferencesKey("disabled_skills")
         val wakeEnabled = booleanPreferencesKey("wake_enabled")
+        val wakeEngine = stringPreferencesKey("wake_engine")
         val wakeSensitivity = floatPreferencesKey("wake_sensitivity")
         val wakeCustomPpn = booleanPreferencesKey("wake_custom_ppn")
         val proxyEnabled = booleanPreferencesKey("proxy_enabled")
         val proxyUrl = stringPreferencesKey("proxy_url")
+        val glowStyle = stringPreferencesKey("glow_style")
+        val glowIntensity = floatPreferencesKey("glow_intensity")
+        val visualAnimations = booleanPreferencesKey("visual_animations")
+        val showWords = booleanPreferencesKey("show_words")
+        val visualTheme = stringPreferencesKey("visual_theme")
     }
 
-    val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
-
-    private fun Preferences.toSettings(): Settings {
-        val p = this
+    val settings: Flow<Settings> = context.dataStore.data.map { p ->
         val d = Settings()
-        return Settings(
+        Settings(
             assistantName = p[Keys.name] ?: d.assistantName,
             replyLanguage = ReplyLanguage.entries.firstOrNull { it.name == p[Keys.language] } ?: d.replyLanguage,
             personality = p[Keys.personality] ?: d.personality,
@@ -146,19 +171,21 @@ class SettingsStore(private val context: Context) {
             voiceSimilarity = p[Keys.voiceSimilarity] ?: d.voiceSimilarity,
             disabledSkills = p[Keys.disabledSkills] ?: d.disabledSkills,
             wakeEnabled = p[Keys.wakeEnabled] ?: d.wakeEnabled,
+            wakeEngine = WakeEngineType.entries.firstOrNull { it.name == p[Keys.wakeEngine] } ?: d.wakeEngine,
             wakeSensitivity = p[Keys.wakeSensitivity] ?: d.wakeSensitivity,
             wakeCustomPpn = p[Keys.wakeCustomPpn] ?: d.wakeCustomPpn,
             proxyEnabled = p[Keys.proxyEnabled] ?: d.proxyEnabled,
-            proxyUrl = p[Keys.proxyUrl] ?: d.proxyUrl
+            proxyUrl = p[Keys.proxyUrl] ?: d.proxyUrl,
+            glowStyle = GlowStyle.entries.firstOrNull { it.name == p[Keys.glowStyle] } ?: d.glowStyle,
+            glowIntensity = p[Keys.glowIntensity] ?: d.glowIntensity,
+            visualAnimations = p[Keys.visualAnimations] ?: d.visualAnimations,
+            showWords = p[Keys.showWords] ?: d.showWords,
+            visualTheme = VisualTheme.entries.firstOrNull { it.name == p[Keys.visualTheme] } ?: d.visualTheme
         )
     }
 
     suspend fun save(s: Settings) {
-        context.dataStore.edit { p -> write(p, s) }
-    }
-
-    private fun write(p: androidx.datastore.preferences.core.MutablePreferences, s: Settings) {
-        run {
+        context.dataStore.edit { p ->
             p[Keys.name] = s.assistantName
             p[Keys.language] = s.replyLanguage.name
             p[Keys.personality] = s.personality
@@ -184,17 +211,22 @@ class SettingsStore(private val context: Context) {
             p[Keys.voiceSimilarity] = s.voiceSimilarity
             p[Keys.disabledSkills] = s.disabledSkills
             p[Keys.wakeEnabled] = s.wakeEnabled
+            p[Keys.wakeEngine] = s.wakeEngine.name
             p[Keys.wakeSensitivity] = s.wakeSensitivity
             p[Keys.wakeCustomPpn] = s.wakeCustomPpn
             p[Keys.proxyEnabled] = s.proxyEnabled
             p[Keys.proxyUrl] = s.proxyUrl.trim()
+            p[Keys.glowStyle] = s.glowStyle.name
+            p[Keys.glowIntensity] = s.glowIntensity
+            p[Keys.visualAnimations] = s.visualAnimations
+            p[Keys.showWords] = s.showWords
+            p[Keys.visualTheme] = s.visualTheme.name
         }
     }
 
     /** Changes some fields of the stored settings without touching the rest. */
     suspend fun update(change: (Settings) -> Settings) {
-        // Read and write inside one edit, so two quick updates cannot overwrite each other.
-        context.dataStore.edit { p -> write(p, change(p.toSettings())) }
+        save(change(settings.first()))
     }
 
     @Suppress("DEPRECATION")
@@ -220,6 +252,9 @@ class SettingsStore(private val context: Context) {
 
     /** The voice provider's key (ElevenLabs). Stored encrypted like the AI keys. Call off the main thread. */
     fun voiceKey(): String = secrets.getString("key_voice", "").orEmpty()
+
+    /** In server mode the phone holds no key: the server adds the real one. This placeholder only means "ready". */
+    fun voiceKeyFor(s: Settings): String = if (s.serverMode) SERVER_KEY else voiceKey()
 
     fun setVoiceKey(value: String) {
         secrets.edit().putString("key_voice", value.trim()).apply()

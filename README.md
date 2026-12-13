@@ -1,8 +1,42 @@
-# My Assistant — Phase 6 (wake word, widget, background reliability, logs, optional proxy, final checklist)
+# My Assistant — Server mode (all keys on Render, none on the phone)
+**New:** Settings > Server (keys): switch on, enter your Render URL and APP_TOKEN. Then Gemini (25+ keys), Groq, OpenRouter, Claude and ElevenLabs all go through your server and the phone holds no key.
+When one key hits its limit the server uses the next key and repeats the same request, so the conversation continues without loss. See `proxy/README.md`.
+This change was written without an Android SDK and has not been compiled; if Android Studio shows a red error, send me the exact text.
+
+# My Assistant — Phase 7A (colourful assistant screen) on top of Phase 6
 
 Build steps are the same as before (below). **New this phase: Gradle downloads the Porcupine wake word library
 (`ai.picovoice:porcupine-android:3.0.2`) from Maven Central, so the first sync needs internet. This phase was written
 without an Android SDK at hand, so it has not been compiled yet. If Android Studio shows a red error, send me the exact text.**
+
+## What is new in Phase 7A (v0.8)
+- **Colourful assistant screen**: when the assistant is active (wake word, widget, notification "Bolo", mic button) a glow and a small card appear.
+  - Listening: rainbow glow rises from the bottom and follows your live voice; the card shows your words.
+  - Thinking: spinning multi-colour ring with sparkles; the card shows the tool running ("Contact dhoondh raha hoon…").
+  - Speaking: flowing waveform that follows the audio (cloned voice: real loudness; phone voice: gentle motion); the reply is a subtitle that fades out.
+  - Confirming: the card becomes the question with big Haan (green), Nahi (red) and STOP; a spoken answer still works, and tapping a button now stops the question being read at once. An unclear spoken answer is retried twice.
+  - Error / STOP: short red-orange flash.
+- **Where it shows**: over any app through the Accessibility overlay; if Accessibility is off, through "Display over other apps"; if both are missing, inside our own app. While our app is in front, the in-app copy is used.
+  Only the card takes touches; the glow never blocks the app below. The card stays clear of the navigation bar and cutouts and follows rotation.
+- **Settings > Look**: style (Bottom glow / Edge glow / Orb), intensity, animation on/off (off = reduced motion), "show my words", theme (Auto/Light/Dark), and a Preview button (each state 2 seconds). The card shows the Assistant name from Settings.
+- Android 13+ draws the glow with an AGSL shader; Android 8-12 (or any phone where the shader fails) uses layered gradients. No allocations in the draw loop; animation pauses with the screen off.
+- Wake word: the glow goes up before the app opens (Android 15 only allows opening the screen from the background while an overlay window is visible). If Android still refuses, the glow disappears after 5 seconds; use the "Bolo" notification button.
+- Dark-mode window background (no white flash on start). The old plain banner is gone; every existing flow (calls, messages, Play Store installs, screen control) uses the new look through the same showOverlay/hideOverlay calls.
+
+### Phase 7A tests
+1. Settings > Look > Preview: Sunna, Sochna, Bolna, Haan/Nahi and Error each show for 2 seconds.
+2. Say "Rahul ko call karo": glow follows your voice, card shows partial words, then the Haan/Nahi card. Tap Nahi: nothing is dialled.
+3. Open YouTube, then say the wake word: glow appears over YouTube first; the app opens.
+4. Accessibility on, "WhatsApp par X ko message bhejo": status line and STOP pill are visible over WhatsApp; STOP works.
+5. Turn Accessibility and "Display over other apps" off: the same visuals appear inside our app only.
+6. Try Edge glow, Orb, Light and Dark theme, animation off, "show my words" off; rotate the phone.
+
+### Phase 7A limits and troubleshooting
+- Android 13+ shader path and the Android 15 wake-launch rule could not be run on a device when this version was written: if the glow looks wrong, turn the Style to Orb or report the phone model.
+- The glow is decorative and ignores cutouts (it may run under a notch); the card respects them.
+- Phone voice (Android TTS) gives no audio level, so the speaking waveform moves by itself. Wake word listening is paused during a command, so its microphone level is not used.
+- Some brands (Xiaomi, Oppo, Vivo) hide overlay windows when "Display over other apps" or Autostart is off: see the setup wizard.
+- Not in 7A: conversation countdown ring, barge-in, and steps 7B-7D features.
 
 ## What is new in Phase 6
 - **Wake word (Settings > Wake word):** turn it on, paste a free Picovoice AccessKey (console.picovoice.ai), press Save.

@@ -1,5 +1,6 @@
 package com.myassistant.agent
 
+import com.myassistant.data.Provider
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -22,12 +23,26 @@ class OpenAiClient {
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
+    /** Asked for on every request. Non-null means server mode: the server adds the real key and swaps keys when one is used up. */
+    @Volatile var routeProvider: () -> ClaudeRoute? = { null }
+
     suspend fun send(baseUrl: String, apiKey: String, body: JSONObject): JSONObject = suspendCancellableCoroutine { cont ->
-        val request = Request.Builder()
-            .url(baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
+        val route = routeProvider()
+        val builder = Request.Builder()
             .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
+        if (route != null) {
+            val provider = Provider.entries.firstOrNull { it.baseUrl == baseUrl }
+            if (provider == null || !route.baseUrl.startsWith("https://")) {
+                cont.resumeWithException(ApiException(0, "Server URL https:// se shuru hona chahiye."))
+                return@suspendCancellableCoroutine
+            }
+            builder.url(route.baseUrl.trimEnd('/') + "/openai/" + provider.name.lowercase() + "/chat/completions")
+            builder.header("Authorization", "Bearer ${route.token}")
+        } else {
+            builder.url(baseUrl.trimEnd('/') + "/chat/completions")
+            builder.header("Authorization", "Bearer $apiKey")
+        }
+        val request = builder.build()
         val call = http.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {

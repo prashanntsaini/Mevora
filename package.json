@@ -1,0 +1,11 @@
+{
+  "name": "myassistant-proxy-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root shim so Render works even when Root Directory is left empty",
+  "scripts": {
+    "build": "echo no build step",
+    "start": "node proxy/server.js"
+  },
+  "engines": { "node": ">=18" }
+}

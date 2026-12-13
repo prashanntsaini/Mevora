@@ -121,7 +121,12 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                     "free plan par ye fail ho sakta hai, tab app seedha ElevenLabs ka error dikhata hai.",
                 style = MaterialTheme.typography.bodySmall
             )
-            OutlinedTextField(
+            if (settings.serverMode) {
+                Text(
+                    "Server mode on hai: ElevenLabs key aapke Render server par hai (ELEVENLABS_API_KEY). Yahan key daalne ki zaroorat nahi.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else OutlinedTextField(
                 value = key,
                 onValueChange = { key = it; vm.saveVoiceKey(it) },
                 label = { Text("ElevenLabs API key") },

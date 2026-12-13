@@ -23,12 +23,12 @@ class FailoverAgent(
     fun usable(settings: Settings): List<Provider> =
         settings.orderedProviders().filter {
             it.name !in settings.disabledProviders &&
-                (store.key(it).isNotBlank() || (it == Provider.CLAUDE && settings.proxyEnabled && settings.proxyUrl.isNotBlank()))
+                (settings.serverMode || store.key(it).isNotBlank())
         }
 
     suspend fun run(command: String, settings: Settings, foregroundApp: String, onAction: (String) -> Unit): String {
         val all = usable(settings)
-        if (all.isEmpty()) return "Settings mein kam se kam ek AI key daalo."
+        if (all.isEmpty()) return "Settings mein Server ka URL aur token daalo (ya kam se kam ek AI key)."
         val now = System.currentTimeMillis()
         val candidates = all.filter { (coolUntil[it] ?: 0L) <= now }.ifEmpty { all }
 

@@ -24,7 +24,19 @@ class ElevenLabsProvider : VoiceProvider {
     override val label = "ElevenLabs"
     override val sampleRate = 24000
 
-    private val base = "https://api.elevenlabs.io"
+    /** Non-null means server mode: requests go to the owner's server, which adds the real ElevenLabs key. */
+    @Volatile var routeProvider: () -> com.myassistant.agent.ClaudeRoute? = { null }
+
+    private val base: String get() {
+        val route = routeProvider() ?: return "https://api.elevenlabs.io"
+        return route.baseUrl.trimEnd('/') + "/elevenlabs"
+    }
+
+    /** Adds the right sign-in header: the server token in server mode, otherwise the ElevenLabs key. */
+    private fun Request.Builder.auth(apiKey: String): Request.Builder {
+        val route = routeProvider()
+        return if (route != null) header("Authorization", "Bearer ${route.token}") else header("xi-api-key", apiKey)
+    }
     private val json = "application/json".toMediaType()
     private val wav = "audio/wav".toMediaType()
 
@@ -48,7 +60,7 @@ class ElevenLabsProvider : VoiceProvider {
         samples.forEach { form.addFormDataPart("files", it.name, it.asRequestBody(wav)) }
         val request = Request.Builder()
             .url("$base/v1/voices/add")
-            .header("xi-api-key", apiKey)
+            .auth(apiKey)
             .post(form.build())
             .build()
         return runCall(uploadClient.newCall(request)) { response ->
@@ -66,7 +78,7 @@ class ElevenLabsProvider : VoiceProvider {
 
     override suspend fun deleteVoice(apiKey: String, voiceId: String) {
         val url = "$base/v1/voices/".toHttpUrl().newBuilder().addPathSegment(voiceId).build()
-        val request = Request.Builder().url(url).header("xi-api-key", apiKey).delete().build()
+        val request = Request.Builder().url(url).auth(apiKey).delete().build()
         runCall(client.newCall(request)) { response ->
             val body = response.body?.string().orEmpty()
             // 404 means it is already gone, which is what the owner wants.
@@ -98,7 +110,7 @@ class ElevenLabsProvider : VoiceProvider {
             )
         val request = Request.Builder()
             .url(url)
-            .header("xi-api-key", apiKey)
+            .auth(apiKey)
             .post(payload.toString().toRequestBody(json))
             .build()
         val newCall = client.newCall(request)

@@ -17,7 +17,7 @@ class SpeechException(message: String) : Exception(message)
 class SpeechInput(private val context: Context) {
 
     /** Listens for one utterance. SpeechRecognizer must be used on the main thread. */
-    suspend fun listen(locale: String, onPartial: (String) -> Unit): String = withContext(Dispatchers.Main) {
+    suspend fun listen(locale: String, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}): String = withContext(Dispatchers.Main) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             throw SpeechException("Speech recognition nahi mila. Google app install/enable karo.")
         }
@@ -42,7 +42,10 @@ class SpeechInput(private val context: Context) {
 
                     override fun onReadyForSpeech(params: Bundle?) {}
                     override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        // About -2 (silence) to 10 (loud) dB: scaled to 0..1 for the glow.
+                        onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                    }
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}

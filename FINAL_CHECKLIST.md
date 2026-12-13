@@ -1,4 +1,4 @@
-# Final checklist — My Assistant (v0.7)
+# Final checklist — My Assistant (v0.8, Phase 7A)
 
 ## A. Before the first run
 - [ ] Android Studio opens the project, Gradle sync is green (Porcupine downloads from Maven Central)
@@ -15,10 +15,11 @@
 - [ ] P4 Voice Studio consent + recording + upload; reply in your voice; airplane mode falls back to phone voice
 - [ ] P5 timer, alarm, reminder, calendar, notifications, memory, one macro
 - [ ] P6 wake word, widget, notification button, Logs, (optional) proxy
+- [ ] P7A Settings > Look > Preview shows all 5 states; glow follows your voice; Haan/Nahi card works over another app and inside the app
 
 ## C. Safety checks
 - [ ] Message, call, install always ask first; "Nahi" cancels
-- [ ] STOP works from: overlay, notification, volume-down long press, Home screen button
+- [ ] STOP works from: STOP pill on the card, notification, volume-down long press, Home screen button
 - [ ] Banking / payment apps are not in the allowed apps list; OTPs are not read aloud
 - [ ] Logs > Sab delete empties the log; Skills > notes delete works; Voice Studio > delete voice removes the clone
 - [ ] Locked phone + wake word = nothing happens
@@ -37,6 +38,9 @@
 - Whisper API fallback for speech-to-text (only Android SpeechRecognizer is used)
 - READ_SMS, READ_CALL_LOG, CAMERA, READ_MEDIA_IMAGES and ACCESS_FINE_LOCATION are not requested, because no feature uses them yet
 - Hindi/English toggle of the wizard text: the wizard shows both languages together
+
+## E2. Phase 7 steps still to do
+- 7B information tools, Whisper fallback, SMS/call log; 7C daily helpers, conversation mode, barge-in, offline commands; 7D routines, recipes, app lock, dashboard, backup, voice match
 
 ## F. Troubleshooting quick list
 - Accessibility gets killed: re-enable it, lock the app in Recent apps, battery No restrictions

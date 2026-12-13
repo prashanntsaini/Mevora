@@ -6,7 +6,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.myassistant.data.ActionLog
+import com.myassistant.data.Settings
 import com.myassistant.data.SettingsStore
+import com.myassistant.visual.AssistantVisual
+import com.myassistant.visual.OverlayHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.myassistant.voice.ElevenLabsProvider
 import com.myassistant.voice.VoiceCache
 import com.myassistant.voice.VoiceProvider
@@ -17,11 +24,31 @@ class App : Application() {
         private set
 
     /** One provider and one phrase cache, shared by the assistant's replies and by Voice Studio. */
-    val voiceProvider: VoiceProvider by lazy { ElevenLabsProvider() }
+    val voiceProvider: VoiceProvider by lazy { ElevenLabsProvider().also { it.routeProvider = { serverRoute() } } }
+
+    /** Where requests go in server mode (Render server + token), or null when the phone uses its own keys. */
+    fun serverRoute(): com.myassistant.agent.ClaudeRoute? {
+        val s = latestSettings
+        return if (s.serverMode) com.myassistant.agent.ClaudeRoute(s.proxyUrl.trim(), settings.proxyToken()) else null
+    }
     val voiceCache: VoiceCache by lazy { VoiceCache(this) }
 
     /** What was heard, done and spoken. Shown on the Logs screen. */
     val actionLog: ActionLog by lazy { ActionLog(this) }
+
+    /** The colourful assistant screen's model, and the host that shows it over other apps. */
+    val visual: AssistantVisual by lazy {
+        AssistantVisual().also { v ->
+            v.onStop = { if (stopHandler != null) requestStop() else v.reset() }
+        }
+    }
+    val overlayHost: OverlayHost by lazy { OverlayHost(this) }
+
+    /** The newest saved settings, kept here so the look is right even before the screen has opened. */
+    @Volatile var latestSettings: Settings = Settings()
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var startedActivities = 0
 
@@ -51,12 +78,16 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         settings = SettingsStore(this)
-        // The first use of the encrypted key store is slow. Do it now, in the background, so the first
-        // command and the Settings screen do not freeze the screen for a moment.
-        Thread { runCatching { settings.wakeKey() } }.start()
+        visual.addListener { overlayHost.sync() }
+        appScope.launch {
+            settings.settings.collect {
+                latestSettings = it
+                visual.applyLook(it)
+            }
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) { startedActivities++; syncWake() }
-            override fun onActivityStopped(activity: Activity) { startedActivities--; syncWake() }
+            override fun onActivityStarted(activity: Activity) { startedActivities++; syncWake(); overlayHost.sync() }
+            override fun onActivityStopped(activity: Activity) { startedActivities--; syncWake(); overlayHost.sync() }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}

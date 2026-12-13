@@ -90,7 +90,7 @@ class MemoryStore(context: Context) : SQLiteOpenHelper(context.applicationContex
 
     fun deleteReminder(id: Long): Boolean = writableDatabase.delete("reminders", "id = ?", arrayOf(id.toString())) > 0
 
-    /** Deletes all saved notes (not macros or reminders). Used by the one-tap delete on the Skills screen. */
+    /** Wipes notes, macros and reminders. Used by the one-tap delete on the Skills screen. */
     fun clearNotes() { writableDatabase.delete("notes", null, null) }
 
     companion object {

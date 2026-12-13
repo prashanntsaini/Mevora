@@ -152,7 +152,11 @@ class Tools(
             Param("app_name", "string", "Same name as for play_store_install"),
             Param("seconds", "integer", "How long to wait, 5 to 120", required = false)))
 
+    /** Told the tool's name just before it runs, so the screen can show what is happening. */
+    var onToolStart: ((String) -> Unit)? = null
+
     suspend fun execute(name: String, input: JSONObject): ActionResult = try {
+        onToolStart?.invoke(name)
         when (name) {
             in disabled -> ActionResult(false, "The owner switched this skill off in the Skills screen.")
             "open_app" -> withArg(input, "name") { phone.openApp(it) }

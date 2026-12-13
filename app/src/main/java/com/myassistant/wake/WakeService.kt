@@ -25,7 +25,9 @@ import com.myassistant.App
 import com.myassistant.MainActivity
 import com.myassistant.R
 import com.myassistant.actions.hasPermission
+import com.myassistant.assist.AssistOverlayActivity
 import com.myassistant.data.SettingsStore
+import com.myassistant.data.WakeEngineType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,7 +111,7 @@ class WakeService : Service() {
         }
     }
 
-    private data class Config(val enabled: Boolean, val sensitivity: Float, val custom: Boolean)
+    private data class Config(val enabled: Boolean, val sensitivity: Float, val custom: Boolean, val engine: WakeEngineType)
 
     private val app get() = application as App
     private val main = Handler(Looper.getMainLooper())
@@ -126,7 +128,7 @@ class WakeService : Service() {
     @Volatile private var status = "Shuru ho raha hai…"
 
     // Touched only on the engine thread.
-    private var manager: PorcupineManager? = null
+    private var manager: WakeEngine? = null
     private var listening = false
 
     @Volatile private var lastWake = 0L
@@ -142,15 +144,8 @@ class WakeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_WAKE_OFF) {
-            // Save the setting first. Stopping at once would cancel this scope (onDestroy) before the write
-            // finished, and listening would come back on the next app start.
-            scope.launch {
-                try {
-                    app.settings.update { it.copy(wakeEnabled = false) }
-                } finally {
-                    stopSelf()
-                }
-            }
+            scope.launch { app.settings.update { it.copy(wakeEnabled = false) } }
+            stopSelf()
             return START_NOT_STICKY
         }
         paused = app.isInForeground || app.taskActive
@@ -171,7 +166,7 @@ class WakeService : Service() {
             }
             watcher = scope.launch {
                 app.settings.settings
-                    .map { Config(it.wakeEnabled, it.wakeSensitivity, it.wakeCustomPpn) }
+                    .map { Config(it.wakeEnabled, it.wakeSensitivity, it.wakeCustomPpn, it.wakeEngine) }
                     .distinctUntilChanged()
                     .collect { config ->
                         lastConfig = config
@@ -260,19 +255,31 @@ class WakeService : Service() {
         val key = withContext(Dispatchers.IO) { app.settings.wakeKey() }
         withContext(engine) {
             release()
+            val offline = config.engine == WakeEngineType.OFFLINE
             when {
-                key.isBlank() ->
-                    setStatus("Wake word band hai: Settings mein Picovoice key daalo. \"Bolo\" button abhi bhi chalta hai.")
                 !hasPermission(Manifest.permission.RECORD_AUDIO) ->
                     setStatus("Mic permission chahiye. Setup mein Microphone allow karo.")
+                offline && !VoskModel.isReady(this@WakeService) ->
+                    setStatus("Offline wake word ka model download karo: Settings > Wake word. \"Bolo\" button abhi bhi chalta hai.")
+                !offline && key.isBlank() ->
+                    setStatus("Wake word band hai: Settings mein Picovoice key daalo. \"Bolo\" button abhi bhi chalta hai.")
                 else -> try {
-                    val builder = PorcupineManager.Builder()
-                        .setAccessKey(key)
-                        .setSensitivity(config.sensitivity.coerceIn(0.05f, 0.95f))
-                    val file = keywordFile(this@WakeService)
-                    if (config.custom && file.exists()) builder.setKeywordPath(file.absolutePath)
-                    else builder.setKeyword(Porcupine.BuiltInKeyword.JARVIS)
-                    manager = builder.build(applicationContext, PorcupineManagerCallback { onWake() })
+                    manager = if (offline) {
+                        VoskWake(
+                            VoskModel.dir(this@WakeService).absolutePath,
+                            config.sensitivity,
+                            onWake = { onWake() },
+                            onFail = { message -> main.post { setStatus(message) } }
+                        )
+                    } else {
+                        val builder = PorcupineManager.Builder()
+                            .setAccessKey(key)
+                            .setSensitivity(config.sensitivity.coerceIn(0.05f, 0.95f))
+                        val file = keywordFile(this@WakeService)
+                        if (config.custom && file.exists()) builder.setKeywordPath(file.absolutePath)
+                        else builder.setKeyword(Porcupine.BuiltInKeyword.JARVIS)
+                        PorcupineWake(builder.build(applicationContext, PorcupineManagerCallback { onWake() }))
+                    }
                     applyListening()
                     if (paused) setStatus("App khuli hai, mic app ke paas hai. Band karne par main sunna shuru karunga.")
                 } catch (e: Exception) {
@@ -286,7 +293,7 @@ class WakeService : Service() {
     /** Engine thread only. */
     private fun release() {
         runCatching { if (listening) manager?.stop() }
-        runCatching { manager?.delete() }
+        runCatching { manager?.release() }
         manager = null
         listening = false
     }
@@ -299,20 +306,22 @@ class WakeService : Service() {
         if (!masterOn) return
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
         main.post {
-            runCatching {
-                val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
-                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-                // Free the native tone player after the beep, otherwise every wake leaks one.
-                main.postDelayed({ tone.release() }, 400)
-            }
-            // Allowed from the background because the owner granted "Display over other apps".
-            runCatching {
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .setAction(ACTION_LISTEN)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                )
-            }
+            runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+            // The glow goes up first. Android 15 only lets an app with "Display over other apps" open its screen
+            // from the background while one of its overlay windows is visible.
+            runCatching { app.visual.wakePulse() }
+            main.postDelayed({
+                // Allowed from the background because the owner granted "Display over other apps".
+                runCatching {
+                    startActivity(
+                        Intent(this, AssistOverlayActivity::class.java)
+                            .setAction(ACTION_LISTEN)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    )
+                }
+            }, 150)
+            // If Android refused to open the app, do not leave a glow on screen that nobody is listening to.
+            main.postDelayed({ if (!app.taskActive) app.visual.reset() }, 5_000)
         }
     }
 

@@ -1,10 +1,7 @@
 package com.myassistant.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,33 +13,52 @@ enum class Screen { HOME, SETTINGS, PERMISSIONS, VOICE, SKILLS, LOGS }
 
 @Composable
 fun AppRoot(viewModel: AssistantViewModel = viewModel()) {
-    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-        BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
-        when (screen) {
-            Screen.HOME -> HomeScreen(
-                viewModel,
-                onSettings = { screen = Screen.SETTINGS },
-                onPermissions = { screen = Screen.PERMISSIONS },
-                onVoice = { screen = Screen.VOICE },
-                onSkills = { screen = Screen.SKILLS },
-                onLogs = { screen = Screen.LOGS }
-            )
-            Screen.SETTINGS -> SettingsScreen(
-                viewModel,
-                onBack = { screen = Screen.HOME },
-                onPermissions = { screen = Screen.PERMISSIONS },
-                onVoice = { screen = Screen.VOICE },
-                onLogs = { screen = Screen.LOGS }
-            )
-            Screen.VOICE -> VoiceStudioScreen(
-                viewModel<VoiceStudioViewModel>(),
-                onBack = { screen = Screen.HOME },
-                onPermissions = { screen = Screen.PERMISSIONS }
-            )
-            Screen.SKILLS -> SkillsScreen(viewModel, onBack = { screen = Screen.HOME })
-            Screen.LOGS -> LogsScreen(onBack = { screen = Screen.HOME })
-            Screen.PERMISSIONS -> PermissionsScreen(onBack = { screen = Screen.HOME })
+    var current by rememberSaveable { mutableStateOf(Screen.HOME.name) }
+    // Screens we came from, oldest first, so Back goes to the screen before (Settings > Skills > Back = Settings).
+    var trail by rememberSaveable { mutableStateOf("") }
+    val screen = Screen.entries.firstOrNull { it.name == current } ?: Screen.HOME
+
+    fun go(to: Screen) {
+        trail = if (trail.isEmpty()) current else "$trail,$current"
+        current = to.name
+    }
+
+    fun up() {
+        if (trail.isEmpty()) {
+            current = Screen.HOME.name
+        } else {
+            val parts = trail.split(",")
+            current = parts.last()
+            trail = parts.dropLast(1).joinToString(",")
+        }
+    }
+
+    JarvisTheme {
+        BackHandler(enabled = screen != Screen.HOME) { up() }
+        Crossfade(targetState = screen, label = "screen") { target ->
+            when (target) {
+                Screen.HOME -> HomeScreen(
+                    viewModel,
+                    onSettings = { go(Screen.SETTINGS) },
+                    onPermissions = { go(Screen.PERMISSIONS) }
+                )
+                Screen.SETTINGS -> SettingsScreen(
+                    viewModel,
+                    onBack = { up() },
+                    onPermissions = { go(Screen.PERMISSIONS) },
+                    onVoice = { go(Screen.VOICE) },
+                    onSkills = { go(Screen.SKILLS) },
+                    onLogs = { go(Screen.LOGS) }
+                )
+                Screen.VOICE -> VoiceStudioScreen(
+                    viewModel<VoiceStudioViewModel>(),
+                    onBack = { up() },
+                    onPermissions = { go(Screen.PERMISSIONS) }
+                )
+                Screen.SKILLS -> SkillsScreen(viewModel, onBack = { up() })
+                Screen.LOGS -> LogsScreen(onBack = { up() })
+                Screen.PERMISSIONS -> PermissionsScreen(onBack = { up() })
+            }
         }
     }
 }
