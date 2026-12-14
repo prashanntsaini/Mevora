@@ -29,13 +29,13 @@ enum class VisualTheme(val label: String) { AUTO("Auto"), LIGHT("Light"), DARK("
 enum class WakeEngineType(val label: String) { OFFLINE("Offline (no key)"), PICOVOICE("Picovoice (needs key)") }
 
 data class Settings(
-    val assistantName: String = "Jarvis",
+    val assistantName: String = "Mevora",
     val replyLanguage: ReplyLanguage = ReplyLanguage.SAME,
     val personality: String = "Short and friendly",
     val enabled: Boolean = true,
     val speechLocale: String = "hi-IN",
     /** Claude model. The other providers have their own model fields below. */
-    val model: String = Provider.CLAUDE.defaultModel,
+    val model: String = Provider.ULTRA.defaultModel,
     val geminiModel: String = Provider.GEMINI.defaultModel,
     val groqModel: String = Provider.GROQ.defaultModel,
     val openRouterModel: String = Provider.OPENROUTER.defaultModel,
@@ -67,8 +67,8 @@ data class Settings(
     /** A custom .ppn file was imported (kept as wake.ppn). Otherwise the built-in "Jarvis" word is used. */
     val wakeCustomPpn: Boolean = false,
     /** Send Claude requests through the owner's own proxy, so the Anthropic key is not on the phone. */
-    val proxyEnabled: Boolean = false,
-    val proxyUrl: String = "",
+    val proxyEnabled: Boolean = true,
+    val proxyUrl: String = DEFAULT_SERVER_URL,
     /** Phase 7A "Look": the colourful assistant screen. */
     val glowStyle: GlowStyle = GlowStyle.BOTTOM_GLOW,
     val glowIntensity: Float = 0.8f,
@@ -81,18 +81,24 @@ data class Settings(
     val serverMode: Boolean get() = proxyEnabled && proxyUrl.isNotBlank()
 
     fun modelFor(provider: Provider): String = when (provider) {
-        Provider.CLAUDE -> model
+        Provider.ULTRA -> model
         Provider.GEMINI -> geminiModel
         Provider.GROQ -> groqModel
         Provider.OPENROUTER -> openRouterModel
     }.trim().ifEmpty { provider.defaultModel }
 
     fun withModel(provider: Provider, value: String): Settings = when (provider) {
-        Provider.CLAUDE -> copy(model = value)
+        Provider.ULTRA -> copy(model = value)
         Provider.GEMINI -> copy(geminiModel = value)
         Provider.GROQ -> copy(groqModel = value)
         Provider.OPENROUTER -> copy(openRouterModel = value)
     }
+
+    /** Makes this model the first choice, so its own API key is used from the next command. */
+    fun select(p: Provider): Settings = copy(
+        providerOrder = listOf(p.name) + orderedProviders().filter { it != p }.map { it.name },
+        disabledProviders = disabledProviders - p.name
+    )
 
     /** All providers in the saved order, with any missing ones added at the end. */
     fun orderedProviders(): List<Provider> {
@@ -101,17 +107,20 @@ data class Settings(
     }
 }
 
+/** The Aapar Group server that holds the API keys. Only the address is here; each person's token is typed in Settings. */
+const val DEFAULT_SERVER_URL = "https://myassistant-po31.onrender.com"
+
 /** Stands in for an API key when the server holds the real keys. It is never sent anywhere. */
 const val SERVER_KEY = "via-server"
 
 class SettingsStore(private val context: Context) {
     private object Keys {
         val name = stringPreferencesKey("name")
-        val language = stringPreferencesKey("language")
+        val language = stringPreferencesKey("language_auto")
         val personality = stringPreferencesKey("personality")
         val enabled = booleanPreferencesKey("enabled")
-        val speechLocale = stringPreferencesKey("speech_locale")
-        val model = stringPreferencesKey("model")
+        val speechLocale = stringPreferencesKey("speech_locale_auto")
+        val model = stringPreferencesKey("model_ultra_gemini")
         val geminiModel = stringPreferencesKey("model_gemini")
         val groqModel = stringPreferencesKey("model_groq")
         val openRouterModel = stringPreferencesKey("model_openrouter")
@@ -146,7 +155,7 @@ class SettingsStore(private val context: Context) {
     val settings: Flow<Settings> = context.dataStore.data.map { p ->
         val d = Settings()
         Settings(
-            assistantName = p[Keys.name] ?: d.assistantName,
+            assistantName = p[Keys.name]?.takeUnless { it == "Jarvis" } ?: d.assistantName,
             replyLanguage = ReplyLanguage.entries.firstOrNull { it.name == p[Keys.language] } ?: d.replyLanguage,
             personality = p[Keys.personality] ?: d.personality,
             enabled = p[Keys.enabled] ?: d.enabled,
@@ -242,11 +251,12 @@ class SettingsStore(private val context: Context) {
     }
 
     /** Keys live only in encrypted storage. Claude's key keeps the name used by earlier phases. */
-    private fun prefName(provider: Provider) = if (provider == Provider.CLAUDE) "api_key" else "key_${provider.name}"
+    private fun prefName(provider: Provider) = if (provider == Provider.ULTRA) "key_${Provider.GEMINI.name}" else "key_${provider.name}"
 
     fun key(provider: Provider): String = secrets.getString(prefName(provider), "").orEmpty()
 
     fun setKey(provider: Provider, value: String) {
+        if (provider == Provider.ULTRA) return // Ultra shares the Gemini key.
         secrets.edit().putString(prefName(provider), value.trim()).apply()
     }
 

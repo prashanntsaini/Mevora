@@ -60,14 +60,14 @@ fun LogsScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmAll = false },
             title = { Text("Poora log delete karein?") },
-            text = { Text("Saari ${entries.size} entries phone se hamesha ke liye hat jayengi.") },
+            text = { Text("All ${entries.size} entries will be permanently removed from the phone.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmAll = false
                     scope.launch { withContext(Dispatchers.IO) { log.clear() }; reload() }
-                }) { Text("Haan, delete") }
+                }) { Text("Yes, delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Nahi") } }
+            dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("No") } }
         )
     }
 
@@ -86,10 +86,10 @@ fun LogsScreen(onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Kya suna, kya kiya, kya bola. Ye sirf aapke phone mein hai. Sabse naye ${com.myassistant.data.ActionLog.MAX_ROWS} commands rakhe jaate hain.",
+                "What was heard, done and said. Stored only on your phone. The latest ${com.myassistant.data.ActionLog.MAX_ROWS} commands are kept.",
                 style = MaterialTheme.typography.bodySmall
             )
-            if (loaded && entries.isEmpty()) Text("Abhi koi entry nahi.")
+            if (loaded && entries.isEmpty()) Text("No entries yet.")
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(entries, key = { it.id }) { entry ->
                     Card(Modifier.fillMaxWidth()) {
@@ -101,7 +101,7 @@ fun LogsScreen(onBack: () -> Unit) {
                                 }) { Text("Delete") }
                             }
                             if (entry.heard.isNotBlank()) Text("Suna: ${entry.heard}", style = MaterialTheme.typography.titleSmall)
-                            if (entry.actions.isNotBlank()) Text("Kiya:\n${entry.actions}", style = MaterialTheme.typography.bodySmall)
+                            if (entry.actions.isNotBlank()) Text("Done:\n${entry.actions}", style = MaterialTheme.typography.bodySmall)
                             if (entry.spoken.isNotBlank()) Text("Bola: ${entry.spoken}")
                         }
                     }

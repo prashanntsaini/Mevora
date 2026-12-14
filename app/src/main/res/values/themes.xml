@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MyAssistant" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Smooth fade + gentle zoom when the app opens or closes. -->
+    <style name="AppWindowAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/app_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/app_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/app_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/app_exit</item>
+    </style>
+
+    <!-- The assistant bar fades and rises in from the bottom edge. -->
+    <style name="AssistWindowAnim" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/assist_enter</item>
+        <item name="android:windowExitAnimation">@anim/assist_exit</item>
+    </style>
+
+    <style name="Theme.MyAssistant" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/AppWindowAnim</item>
+    </style>
 
     <!-- See-through screen for the assistant gesture: the app underneath stays visible, like Gemini. -->
     <style name="Theme.MyAssistant.Overlay" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
-        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowAnimationStyle">@style/AssistWindowAnim</item>
     </style>
 </resources>

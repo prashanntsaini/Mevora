@@ -5,7 +5,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Keeps synthesized phrases ("Theek hai", confirmations...) as raw PCM on disk so repeats play at once, with no
+ * Keeps synthesized phrases ("Okay", confirmations...) as raw PCM on disk so repeats play at once, with no
  * network and no quota use. The key covers voice, model, tuning and text, so changing any of them is never stale.
  */
 class VoiceCache(context: Context) {

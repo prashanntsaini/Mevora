@@ -11,6 +11,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import com.myassistant.data.Provider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,10 +74,10 @@ import com.myassistant.R
 import kotlinx.coroutines.delay
 
 private val suggestions = listOf(
-    "Aaj ka calendar padho",
-    "Subah 7 baje ka alarm lagao",
-    "WhatsApp kholo",
-    "Tum kya-kya kar sakte ho?"
+    "Read today's calendar",
+    "Set an alarm for 7 AM",
+    "Open WhatsApp",
+    "What can you do?"
 )
 
 private val brandBrush = Brush.linearGradient(listOf(Color(0xFF4285F4), Color(0xFF9B72CB), Color(0xFFD96570)))
@@ -129,6 +133,20 @@ fun HomeScreen(
             onClear = viewModel::clearLog,
             onSettings = onSettings
         )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val selected = settings.orderedProviders().first()
+            Provider.entries.forEach { p ->
+                FilterChip(
+                    selected = p == selected,
+                    enabled = !busy,
+                    onClick = { viewModel.update { it.select(p) } },
+                    label = { Text(p.label) }
+                )
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
@@ -149,7 +167,7 @@ fun HomeScreen(
         }
         if (!settings.enabled) {
             Text(
-                "Assistant OFF hai. Settings mein on karo.",
+                "Mevora is off. Turn it on in Settings.",
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -193,7 +211,7 @@ private fun TopBar(name: String, canClear: Boolean, onClear: () -> Unit, onSetti
             maxLines = 1
         )
         IconButton(onClick = onClear, enabled = canClear) {
-            Icon(Icons.Default.Add, contentDescription = "Naya chat")
+            Icon(Icons.Default.Add, contentDescription = "New chat")
         }
         IconButton(onClick = onSettings) {
             Icon(Icons.Default.Settings, contentDescription = "Settings")
@@ -208,11 +226,11 @@ private fun EmptyState(name: String, onPick: (String) -> Unit) {
         verticalArrangement = Arrangement.Bottom
     ) {
         Text(
-            "Namaste",
+            "Hello",
             style = MaterialTheme.typography.displaySmall.copy(brush = brandBrush, fontWeight = FontWeight.Medium)
         )
         Text(
-            "Main $name hoon. Aaj kya karna hai?",
+            "I'm $name. What shall we do today?",
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -420,7 +438,7 @@ private fun ChatInput(
                 value = typed,
                 onValueChange = onTyped,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Kuch bhi poocho ya bolo") },
+                placeholder = { Text("Ask or say anything") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
@@ -460,7 +478,7 @@ private fun ChatInput(
                         when (m) {
                             InputMode.MIC -> Icon(
                                 painterResource(R.drawable.ic_mic),
-                                contentDescription = "Bolo",
+                                contentDescription = "Speak",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(24.dp)
                             )

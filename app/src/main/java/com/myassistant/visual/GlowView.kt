@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -41,12 +42,13 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
     private val density = resources.displayMetrics.density
     private val choreographer = Choreographer.getInstance()
 
-    private val blue = Color.rgb(66, 133, 244)
-    private val red = Color.rgb(234, 67, 53)
-    private val yellow = Color.rgb(251, 188, 4)
-    private val green = Color.rgb(52, 168, 83)
-    private val violet = Color.rgb(155, 89, 245)
-    private val pink = Color.rgb(255, 107, 181)
+    // Vivid, fully saturated colours: they stay bright on top of both light and dark screens.
+    private val blue = Color.rgb(54, 128, 255)
+    private val red = Color.rgb(255, 64, 88)
+    private val yellow = Color.rgb(255, 204, 20)
+    private val green = Color.rgb(36, 224, 126)
+    private val violet = Color.rgb(176, 84, 255)
+    private val pink = Color.rgb(255, 82, 205)
 
     private val blobColors = intArrayOf(blue, red, yellow, green, violet, pink)
     private val rainbow = intArrayOf(blue, red, yellow, green, violet, pink, blue)
@@ -79,6 +81,12 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val scrimPaint = Paint()
+    private var scrimShader: LinearGradient? = null
+    private val bloomWide: BlurMaskFilter? =
+        if (Build.VERSION.SDK_INT >= 28) BlurMaskFilter(22f * density, BlurMaskFilter.Blur.NORMAL) else null
+    private val bloomTight: BlurMaskFilter? =
+        if (Build.VERSION.SDK_INT >= 28) BlurMaskFilter(8f * density, BlurMaskFilter.Blur.NORMAL) else null
     private val path = Path()
     private val rect = RectF()
     private val localMatrix = Matrix()
@@ -87,14 +95,14 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
     private val blobShaders = Array(6) { i ->
         RadialGradient(
             0f, 0f, 1f,
-            intArrayOf(withAlpha(blobColors[i], 255), withAlpha(blobColors[i], 150), withAlpha(blobColors[i], 0)),
-            floatArrayOf(0f, 0.45f, 1f),
+            intArrayOf(withAlpha(blobColors[i], 255), withAlpha(blobColors[i], 205), withAlpha(blobColors[i], 0)),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
     }
     private val orbGlowShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(withAlpha(violet, 170), withAlpha(blue, 70), withAlpha(blue, 0)),
+        intArrayOf(withAlpha(violet, 235), withAlpha(blue, 120), withAlpha(blue, 0)),
         floatArrayOf(0f, 0.5f, 1f),
         Shader.TileMode.CLAMP
     )
@@ -177,11 +185,15 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         waveShader = LinearGradient(0f, 0f, fw, 0f, rainbow, null, Shader.TileMode.MIRROR)
         edgeSweep = SweepGradient(fw / 2f, fh / 2f, rainbow, null)
         orbX = fw / 2f
-        orbY = fh - 92f * density
+        orbY = fh - 210f * density
         orbSweep = SweepGradient(orbX, orbY, rainbow, null)
+        scrimShader = LinearGradient(
+            0f, fh * 0.40f, 0f, fh,
+            Color.argb(0, 0, 0, 0), Color.argb(170, 4, 6, 16), Shader.TileMode.CLAMP
+        )
         flashShader = LinearGradient(
             0f, fh * 0.62f, 0f, fh,
-            Color.argb(0, 255, 87, 34), Color.argb(210, 255, 61, 0), Shader.TileMode.CLAMP
+            Color.argb(0, 255, 87, 34), Color.argb(235, 255, 61, 0), Shader.TileMode.CLAMP
         )
     }
 
@@ -247,8 +259,10 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val vis = mixVisible
-        val gain = visual.intensity
+        // 0.3..1.0 in Settings becomes about 0.76..1.25, so even the default looks much stronger than before.
+        val gain = 0.55f + 0.7f * visual.intensity
         if (vis > 0.01f) {
+            drawScrim(canvas, w, h, vis)
             when (visual.style) {
                 GlowStyle.BOTTOM_GLOW -> {
                     drawBottom(canvas, w, h, mixListen * vis * gain)
@@ -268,6 +282,21 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         if (mixError > 0.01f) drawFlash(canvas, w, h, mixError)
     }
 
+    /** A soft dark veil under the glow, so the colours pop and the screen feels like frosted glass. */
+    private fun drawScrim(canvas: Canvas, w: Float, h: Float, vis: Float) {
+        val a = (vis * (0.55f + 0.45f * visual.intensity)).coerceIn(0f, 1f)
+        if (visual.style == GlowStyle.BOTTOM_GLOW) {
+            val shader = scrimShader ?: return
+            scrimPaint.shader = shader
+            scrimPaint.alpha = (a * 255f).toInt().coerceIn(0, 255)
+            canvas.drawRect(0f, h * 0.40f, w, h, scrimPaint)
+        } else {
+            scrimPaint.shader = null
+            scrimPaint.color = Color.argb((a * 64f).toInt().coerceIn(0, 255), 4, 6, 16)
+            canvas.drawRect(0f, 0f, w, h, scrimPaint)
+        }
+    }
+
     // ---- listening: rainbow rising from the bottom ----
 
     private fun drawBottom(canvas: Canvas, w: Float, h: Float, alpha: Float) {
@@ -275,13 +304,13 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         val shader = agsl
         if (shader != null && !agslFailed) {
             try {
-                shader.draw(canvas, w, h, h * 0.40f, time, level, alpha, false, density)
+                shader.draw(canvas, w, h, h * 0.46f, time, level, alpha, false, density, visual.intensity)
                 return
             } catch (e: Throwable) {
                 agslFailed = true
             }
         }
-        val rise = h * 0.06f + level * h * 0.19f
+        val rise = h * 0.09f + level * h * 0.22f
         for (i in 0 until 6) {
             val phase = i * 1.05f
             val cx = w * (0.08f + 0.168f * i) + sin(time * (0.7f + 0.13f * i) + phase) * w * 0.10f
@@ -302,7 +331,7 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
     private fun drawWave(canvas: Canvas, w: Float, h: Float, alpha: Float) {
         val shader = waveShader ?: return
         if (alpha < 0.01f) return
-        val base = h - 62f * density
+        val base = h - 150f * density
         val amp = (10f + 54f * level) * density
         val n = 56
         path.reset()
@@ -322,10 +351,10 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         shader.setLocalMatrix(localMatrix)
         wavePaint.shader = shader
         wavePaint.strokeWidth = 16f * density
-        wavePaint.alpha = (alpha * 46f).toInt().coerceIn(0, 255)
+        wavePaint.alpha = (alpha * 90f).toInt().coerceIn(0, 255)
         canvas.drawPath(path, wavePaint)
         wavePaint.strokeWidth = 8f * density
-        wavePaint.alpha = (alpha * 100f).toInt().coerceIn(0, 255)
+        wavePaint.alpha = (alpha * 170f).toInt().coerceIn(0, 255)
         canvas.drawPath(path, wavePaint)
         wavePaint.strokeWidth = 3f * density
         wavePaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
@@ -374,22 +403,26 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
         if (shader != null && !agslFailed) {
             try {
                 val driven = (level + 0.15f * think * (0.5f + 0.5f * sin(time * 4.5f))).coerceIn(0f, 1f)
-                shader.draw(canvas, w, h, 0f, time * (1f + 1.5f * think), driven, alpha, true, density)
+                shader.draw(canvas, w, h, 0f, time * (1f + 1.5f * think), driven, alpha, true, density, visual.intensity)
                 return
             } catch (e: Throwable) {
                 agslFailed = true
             }
         }
         val sweep = edgeSweep ?: return
-        val base = (2.5f + 6f * level) * density * pulse
-        val corner = 40f * density
+        val base = (5f + 9f * level) * density * pulse * (0.7f + 0.3f * visual.intensity)
+        val corner = 44f * density
         localMatrix.setRotate(time * (40f + 110f * think), w / 2f, h / 2f)
         sweep.setLocalMatrix(localMatrix)
         edgePaint.shader = sweep
-        edgePass(canvas, w, h, base * 6f, corner, alpha * 0.10f)
-        edgePass(canvas, w, h, base * 3f, corner, alpha * 0.22f)
-        edgePass(canvas, w, h, base * 1.8f, corner, alpha * 0.50f)
-        edgePass(canvas, w, h, base, corner, alpha)
+        // Soft bloom first (blurred, wide), then tighter and brighter layers, then a thin bright core.
+        edgePaint.maskFilter = bloomWide
+        edgePass(canvas, w, h, base * 4.2f, corner, (alpha * 0.55f).coerceAtMost(1f))
+        edgePaint.maskFilter = bloomTight
+        edgePass(canvas, w, h, base * 2.2f, corner, (alpha * 0.80f).coerceAtMost(1f))
+        edgePaint.maskFilter = null
+        edgePass(canvas, w, h, base * 1.2f, corner, alpha)
+        edgePass(canvas, w, h, base * 0.45f, corner, (alpha * 1.0f).coerceAtMost(1f))
     }
 
     private fun edgePass(canvas: Canvas, w: Float, h: Float, strokeWidth: Float, corner: Float, alpha: Float) {
@@ -422,7 +455,7 @@ internal class AgslGlow {
 
     fun draw(
         canvas: Canvas, w: Float, h: Float, top: Float, time: Float,
-        level: Float, alpha: Float, edge: Boolean, density: Float
+        level: Float, alpha: Float, edge: Boolean, density: Float, intensity: Float
     ) {
         agsl.setFloatUniform("uSize", w, h)
         agsl.setFloatUniform("uTime", time)
@@ -430,6 +463,7 @@ internal class AgslGlow {
         agsl.setFloatUniform("uAlpha", alpha.coerceIn(0f, 1f))
         agsl.setFloatUniform("uEdge", if (edge) 1f else 0f)
         agsl.setFloatUniform("uDensity", density)
+        agsl.setFloatUniform("uGain", 0.55f + 0.7f * intensity.coerceIn(0.3f, 1f))
         canvas.drawRect(0f, top, w, h, paint)
     }
 
@@ -441,15 +475,16 @@ uniform float uLevel;
 uniform float uAlpha;
 uniform float uEdge;
 uniform float uDensity;
+uniform float uGain;
 
 float3 pal(float x) {
     x = fract(x) * 6.0;
-    float3 c0 = float3(0.26, 0.52, 0.96);
-    float3 c1 = float3(0.92, 0.26, 0.21);
-    float3 c2 = float3(0.98, 0.74, 0.02);
-    float3 c3 = float3(0.20, 0.66, 0.33);
-    float3 c4 = float3(0.61, 0.35, 0.96);
-    float3 c5 = float3(1.00, 0.42, 0.71);
+    float3 c0 = float3(0.21, 0.50, 1.00);
+    float3 c1 = float3(1.00, 0.25, 0.35);
+    float3 c2 = float3(1.00, 0.80, 0.08);
+    float3 c3 = float3(0.14, 0.88, 0.49);
+    float3 c4 = float3(0.69, 0.33, 1.00);
+    float3 c5 = float3(1.00, 0.32, 0.80);
     float3 r = mix(c0, c1, smoothstep(0.0, 1.0, x));
     r = mix(r, c2, smoothstep(1.0, 2.0, x));
     r = mix(r, c3, smoothstep(2.0, 3.0, x));
@@ -462,25 +497,37 @@ float3 pal(float x) {
 half4 main(float2 p) {
     float2 uv = p / uSize;
     float a = 0.0;
+    float core = 0.0;
     float hue = 0.0;
     if (uEdge > 0.5) {
-        float d = min(min(p.x, uSize.x - p.x), min(p.y, uSize.y - p.y));
+        // Distance to the edge of a rounded screen, so the glow follows the corners.
+        float r = 46.0 * uDensity;
+        float2 q = abs(p - 0.5 * uSize) - (0.5 * uSize - float2(r));
+        float sd = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+        float d = max(-sd, 0.0);
         float ang = atan(p.y - 0.5 * uSize.y, p.x - 0.5 * uSize.x);
-        float width = (5.0 + 16.0 * uLevel) * uDensity;
-        float wob = sin(ang * 3.0 + uTime * 2.0) * 0.25;
-        a = 1.0 - smoothstep(0.0, width * (1.0 + wob), d);
-        a = a * a;
-        hue = ang / 6.2831853 + uTime * 0.08;
+        float wob = 1.0 + 0.22 * sin(ang * 3.0 + uTime * 2.0) + 0.12 * sin(ang * 5.0 - uTime * 1.4);
+        float width = (16.0 + 30.0 * uLevel) * uDensity * uGain * wob;
+        float bloom = exp(-d / (width * 0.55));
+        float body = exp(-d / (width * 0.22));
+        core = exp(-d / (width * 0.07));
+        a = clamp(bloom * 0.70 + body * 0.80 + core * 0.60, 0.0, 1.0);
+        hue = ang / 6.2831853 + uTime * 0.09 + d / (uSize.x * 2.0);
     } else {
         float fromBottom = 1.0 - uv.y;
-        float rise = 0.07 + 0.24 * uLevel;
-        float warp = sin(uv.x * 6.0 + uTime * 1.3) * 0.030 + sin(uv.x * 11.0 - uTime * 0.9) * 0.018;
+        float rise = (0.10 + 0.26 * uLevel) * uGain;
+        float warp = sin(uv.x * 6.0 + uTime * 1.3) * 0.032 + sin(uv.x * 11.0 - uTime * 0.9) * 0.020;
         float d = max(fromBottom - warp * (0.5 + uLevel), 0.0);
-        a = 1.0 - smoothstep(0.0, rise, d);
-        a = a * a;
+        float t = clamp(d / rise, 0.0, 1.0);
+        float fall = 1.0 - smoothstep(0.0, 1.0, t);
+        a = clamp(fall * fall * 1.25 + fall * 0.25, 0.0, 1.0);
+        core = exp(-d / (0.012 + 0.02 * uLevel)) * 0.8;
         hue = uv.x * 0.85 + uTime * 0.07 + sin(uv.y * 4.0 + uTime * 0.6) * 0.06;
     }
     float3 col = pal(hue);
+    // Hot, near-white centre of the light, like a real glow.
+    col = mix(col, float3(1.0), clamp(core * 0.45, 0.0, 0.6));
+    col = min(col * (1.0 + 0.25 * uGain), float3(1.0));
     a = a * uAlpha;
     return half4(float4(col * a, a));
 }

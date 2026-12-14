@@ -83,7 +83,7 @@ class VoskWake(
                 maxOf(minBuffer, SAMPLE_RATE)
             )
             if (record.state != AudioRecord.STATE_INITIALIZED) {
-                onFail("Mic nahi khula (koi aur app use kar rahi hai?)")
+                onFail("Mic did not open (is another app using it?)")
                 return
             }
             record.startRecording()
@@ -92,7 +92,7 @@ class VoskWake(
             while (running) {
                 val n = record.read(buffer, 0, buffer.size)
                 if (n < 0) {
-                    onFail("Mic se awaaz nahi aa rahi (error $n)")
+                    onFail("No audio from the mic (error $n)")
                     return
                 }
                 if (n == 0) continue
@@ -104,7 +104,7 @@ class VoskWake(
                 }
             }
         } catch (e: Exception) {
-            if (running) onFail("Wake word ruk gaya: ${e.message?.take(100)}")
+            if (running) onFail("Wake word stopped: ${e.message?.take(100)}")
         } finally {
             runCatching { record?.stop() }
             runCatching { record?.release() }
@@ -155,8 +155,8 @@ object VoskModel {
             val zip = File(app.cacheDir, "$NAME.zip")
             try {
                 OkHttpClient().newCall(Request.Builder().url(URL).build()).execute().use { response ->
-                    if (!response.isSuccessful) error("Download nahi hua (HTTP ${response.code})")
-                    val body = response.body ?: error("Server ne kuch nahi bheja")
+                    if (!response.isSuccessful) error("Download failed (HTTP ${response.code})")
+                    val body = response.body ?: error("The server sent nothing")
                     val total = body.contentLength()
                     body.byteStream().use { input ->
                         zip.outputStream().use { output ->
@@ -182,7 +182,7 @@ object VoskModel {
                 throw e
             } catch (e: Exception) {
                 dir(app).deleteRecursively()
-                state.value = ModelState(error = e.message ?: "Download nahi hua")
+                state.value = ModelState(error = e.message ?: "Download failed")
             } finally {
                 zip.delete()
             }

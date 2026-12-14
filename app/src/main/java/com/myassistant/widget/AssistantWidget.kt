@@ -6,14 +6,14 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import com.myassistant.MainActivity
 import com.myassistant.R
+import com.myassistant.assist.AssistOverlayActivity
 import com.myassistant.data.SettingsStore
 import com.myassistant.wake.WakeService
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
-/** Home-screen button: one tap opens the app and starts listening (the same as the mic button). */
+/** Home-screen button: one tap shows the see-through assistant over the current screen and starts listening. The app itself does not open. */
 class AssistantWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         val name = runCatching { runBlocking { SettingsStore(context).settings.first().assistantName } }
@@ -21,7 +21,9 @@ class AssistantWidget : AppWidgetProvider() {
         val tap = PendingIntent.getActivity(
             context,
             3,
-            Intent(context, MainActivity::class.java).setAction(WakeService.ACTION_LISTEN),
+            Intent(context, AssistOverlayActivity::class.java)
+                .setAction(WakeService.ACTION_LISTEN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         appWidgetIds.forEach { id ->

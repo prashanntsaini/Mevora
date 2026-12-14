@@ -45,8 +45,8 @@ class VoiceEngine(
         val ready = s.useClonedVoice && s.voiceConsent && s.cloneVoiceId.isNotBlank() && key.isNotBlank()
         when {
             !ready -> lastNote = null
-            text.length > MAX_CLONED_CHARS -> lastNote = "Lamba jawab: phone ki awaaz use hui."
-            System.currentTimeMillis() < pausedUntil -> lastNote = "Phone ki awaaz (clone voice abhi chal nahi rahi)."
+            text.length > MAX_CLONED_CHARS -> lastNote = "Long reply: used the phone voice."
+            System.currentTimeMillis() < pausedUntil -> lastNote = "Phone voice (cloned voice is not working right now)."
             else -> {
                 try {
                     clonedActive = true
@@ -59,7 +59,7 @@ class VoiceEngine(
                     // A stop request can surface here as a network error; never speak after it.
                     currentCoroutineContext().ensureActive()
                     pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_ERROR_MS
-                    lastNote = "Clone voice fail hui, phone ki awaaz use hui: ${e.message ?: e.javaClass.simpleName}"
+                    lastNote = "Cloned voice failed, used the phone voice: ${e.message ?: e.javaClass.simpleName}"
                 } finally {
                     clonedActive = false
                 }

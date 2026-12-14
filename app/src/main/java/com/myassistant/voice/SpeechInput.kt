@@ -7,19 +7,40 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class SpeechException(message: String) : Exception(message)
+open class SpeechException(message: String) : Exception(message)
+
+/** The recognizer was busy or heard sound it could not turn into words: worth one more try. */
+class RetryableSpeechException(message: String) : SpeechException(message)
 
 class SpeechInput(private val context: Context) {
 
+    /**
+     * Listens for one utterance. A recognizer that is still busy (the wake word engine just let go of the microphone)
+     * or that heard speech it could not understand gets one quiet second try, so "I didn't hear anything" is rare.
+     */
+    suspend fun listen(locale: String, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}): String {
+        var retried = false
+        while (true) {
+            try {
+                return listenOnce(locale, onPartial, onLevel)
+            } catch (e: RetryableSpeechException) {
+                if (retried) throw SpeechException(e.message ?: "I didn't hear anything.")
+                retried = true
+                delay(450)
+            }
+        }
+    }
+
     /** Listens for one utterance. SpeechRecognizer must be used on the main thread. */
-    suspend fun listen(locale: String, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}): String = withContext(Dispatchers.Main) {
+    private suspend fun listenOnce(locale: String, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String = withContext(Dispatchers.Main) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            throw SpeechException("Speech recognition nahi mila. Google app install/enable karo.")
+            throw SpeechException("Speech recognition not found. Install or enable the Google app.")
         }
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         try {
@@ -28,7 +49,7 @@ class SpeechInput(private val context: Context) {
                     override fun onResults(results: Bundle?) {
                         val text = first(results)
                         if (!cont.isActive) return
-                        if (text.isNullOrBlank()) cont.resumeWithException(SpeechException("Kuch sunai nahi diya."))
+                        if (text.isNullOrBlank()) cont.resumeWithException(RetryableSpeechException("I didn't hear anything."))
                         else cont.resume(text)
                     }
 
@@ -37,7 +58,13 @@ class SpeechInput(private val context: Context) {
                     }
 
                     override fun onError(error: Int) {
-                        if (cont.isActive) cont.resumeWithException(SpeechException(describe(error)))
+                        if (!cont.isActive) return
+                        val retry = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                            error == SpeechRecognizer.ERROR_CLIENT
+                        cont.resumeWithException(
+                            if (retry) RetryableSpeechException(describe(error)) else SpeechException(describe(error))
+                        )
                     }
 
                     override fun onReadyForSpeech(params: Bundle?) {}
@@ -54,6 +81,9 @@ class SpeechInput(private val context: Context) {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
                     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    // Wait through short pauses so a long command is not cut off (some phones ignore this).
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+                    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
                 recognizer.startListening(intent)
             }
         } finally {
@@ -65,11 +95,11 @@ class SpeechInput(private val context: Context) {
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
 
     private fun describe(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Kuch sunai nahi diya."
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't hear anything."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Internet problem."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission chahiye."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy hai, dobara try karo."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone is busy, try again."
         SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-        else -> "Speech error code $error. Google speech services aur language pack check karo."
+        else -> "Speech error code $error. Check Google speech services and the language pack."
     }
 }

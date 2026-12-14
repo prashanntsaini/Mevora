@@ -30,7 +30,7 @@ class MemoryStore(context: Context) : SQLiteOpenHelper(context.applicationContex
     fun remember(key: String, value: String) {
         val values = ContentValues().apply {
             put("k", key.trim().lowercase().take(60))
-            put("v", value.trim().take(300))
+            put("v", value.trim().take(2000))
             put("updated", System.currentTimeMillis())
         }
         writableDatabase.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
@@ -58,7 +58,7 @@ class MemoryStore(context: Context) : SQLiteOpenHelper(context.applicationContex
     fun saveMacro(trigger: String, steps: String) {
         val values = ContentValues().apply {
             put("trigger_text", normalizeTrigger(trigger))
-            put("steps", steps.trim().take(600))
+            put("steps", steps.trim().take(4000))
         }
         writableDatabase.insertWithOnConflict("macros", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }

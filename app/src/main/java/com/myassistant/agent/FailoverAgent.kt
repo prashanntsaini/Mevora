@@ -17,7 +17,7 @@ class FailoverAgent(
 ) {
     private val coolUntil = mutableMapOf<Provider, Long>()
 
-    private val harmless = setOf("search_contact", "read_screen", "wait_for_text")
+    private val harmless = setOf("search_contact", "read_screen", "wait_for_text", "remember", "recall", "web_search", "weather")
 
     /** Providers that are switched on and have a key, in order. */
     fun usable(settings: Settings): List<Provider> =
@@ -28,7 +28,7 @@ class FailoverAgent(
 
     suspend fun run(command: String, settings: Settings, foregroundApp: String, onAction: (String) -> Unit): String {
         val all = usable(settings)
-        if (all.isEmpty()) return "Settings mein Server ka URL aur token daalo (ya kam se kam ek AI key)."
+        if (all.isEmpty()) return "Add the server URL and token, or at least one API key, in Settings."
         val now = System.currentTimeMillis()
         val candidates = all.filter { (coolUntil[it] ?: 0L) <= now }.ifEmpty { all }
 
@@ -41,11 +41,7 @@ class FailoverAgent(
         for (provider in candidates) {
             try {
                 val key = store.key(provider)
-                val reply = if (provider == Provider.CLAUDE) {
-                    claude.run(command, settings, key, foregroundApp, track)
-                } else {
-                    openAi.run(provider.baseUrl!!, key, settings.modelFor(provider), command, settings, foregroundApp, track)
-                }
+                val reply = openAi.run(provider.baseUrl!!, key, settings.modelFor(provider), command, settings, foregroundApp, track)
                 onAction("AI: ${provider.label}")
                 return reply
             } catch (e: CancellationException) {
@@ -55,12 +51,12 @@ class FailoverAgent(
                 else if (e is ApiException) coolUntil[provider] = System.currentTimeMillis() + 15_000
                 if (changedSomething) {
                     throw IllegalStateException(
-                        "${provider.label} beech mein ruk gaya (${e.message?.take(80)}). Kaam adhura ho sakta hai, check kar lo."
+                        "${provider.label} stopped midway (${e.message?.take(80)}). The task may be incomplete, please check."
                     )
                 }
                 failures.add("${provider.label}: ${e.message?.take(100) ?: e.javaClass.simpleName}")
             }
         }
-        throw IllegalStateException("Koi AI provider nahi chala. " + failures.joinToString(" | "))
+        throw IllegalStateException("No model could answer. " + failures.joinToString(" | "))
     }
 }

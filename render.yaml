@@ -23,4 +23,4 @@ services:
       - key: ELEVENLABS_API_KEY
         sync: false
       - key: ALLOWED_MODELS
-        value: claude-sonnet-5-5
+        value: claude-opus-5-5,claude-sonnet-5-5

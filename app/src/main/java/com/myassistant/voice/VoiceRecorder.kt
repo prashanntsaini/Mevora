@@ -69,7 +69,7 @@ class VoiceRecorder {
             val dbs = frameDbs(pcm).sorted()
             val seconds = pcm.size / 2f / SAMPLE_RATE
             if (dbs.isEmpty() || seconds < 2f) {
-                return Quality(-90f, -90f, false, listOf("Clip bahut chhota hai. Poori line bolo."))
+                return Quality(-90f, -90f, false, listOf("Clip too short. Say the whole line."))
             }
             val noise = dbs[(dbs.size * 0.10).toInt().coerceIn(0, dbs.lastIndex)]
             val speech = dbs[(dbs.size * 0.90).toInt().coerceIn(0, dbs.lastIndex)]
@@ -82,9 +82,9 @@ class VoiceRecorder {
             }
             val clipped = peak >= 32000
             val warnings = mutableListOf<String>()
-            if (clipped) warnings += "Awaaz bahut tez hai (clipping). Mic se thoda door bolo."
-            if (speech < -38f) warnings += "Awaaz bahut dheemi hai. Mic ke paas aur saaf bolo."
-            if (noise > -50f || speech - noise < 20f) warnings += "Background shor hai. Shaant jagah par dobara record karo."
+            if (clipped) warnings += "Too loud (clipping). Move a little away from the mic."
+            if (speech < -38f) warnings += "Too quiet. Speak clearly, closer to the mic."
+            if (noise > -50f || speech - noise < 20f) warnings += "Background noise. Record again somewhere quiet."
             return Quality(noise, speech, clipped, warnings)
         }
     }
@@ -102,7 +102,7 @@ class VoiceRecorder {
     suspend fun record(maxMs: Int, onLevel: (Float, Boolean) -> Unit): ByteArray = withContext(Dispatchers.IO) {
         stopFlag.set(false)
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minimum <= 0) throw VoiceException("Is phone par mic buffer nahi ban paya.")
+        if (minimum <= 0) throw VoiceException("Could not create the mic buffer on this phone.")
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE,
@@ -112,7 +112,7 @@ class VoiceRecorder {
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            throw VoiceException("Mic shuru nahi hua. Mic permission dekho, ya koi aur app mic use kar rahi hai.")
+            throw VoiceException("Mic did not start. Check permission or whether another app is using it.")
         }
         val out = ByteArrayOutputStream()
         val frame = ShortArray(FRAME)
@@ -121,11 +121,11 @@ class VoiceRecorder {
         try {
             recorder.startRecording()
             if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                throw VoiceException("Mic shuru nahi hua. Koi aur app mic use kar rahi hai?")
+                throw VoiceException("Mic did not start. Is another app using it?")
             }
             while (isActive && !stopFlag.get() && out.size() < maxBytes) {
                 val n = recorder.read(frame, 0, frame.size)
-                if (n < 0) throw VoiceException("Mic se padhne mein error ($n).")
+                if (n < 0) throw VoiceException("Error reading from the mic ($n).")
                 if (n == 0) continue
                 var peak = 0
                 for (i in 0 until n) {

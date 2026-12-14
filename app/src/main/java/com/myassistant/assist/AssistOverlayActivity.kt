@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import com.myassistant.App
 import com.myassistant.ui.AssistantViewModel
+import com.myassistant.visual.GlassBlur
 import com.myassistant.visual.InAppVisualLayout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ class AssistOverlayActivity : ComponentActivity() {
     private val assistant: AssistantViewModel by viewModels()
     private val handler = Handler(Looper.getMainLooper())
     private var watching = false
+    private var blurAnim: android.animation.ValueAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +36,11 @@ class AssistOverlayActivity : ComponentActivity() {
             InAppVisualLayout(this, (application as App).visual),
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        // Frosted glass behind the glow, like Siri (Android 12+; older phones just get the darker veil).
+        GlassBlur.prepare(window)
+        if (GlassBlur.supported(this)) {
+            blurAnim = GlassBlur.animate(window, 0, GlassBlur.radiusPx(resources.displayMetrics.density), 380L)
+        }
         // After a rotation or a restart there is nothing left to show: close instead of listening again.
         if (savedInstanceState != null) {
             finish()
@@ -74,6 +81,7 @@ class AssistOverlayActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        blurAnim?.cancel()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

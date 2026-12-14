@@ -53,7 +53,7 @@ class ElevenLabsProvider : VoiceProvider {
         .build()
 
     override suspend fun createVoice(apiKey: String, displayName: String, samples: List<File>): CreatedVoice {
-        if (samples.isEmpty()) throw VoiceException("Koi sample nahi hai.")
+        if (samples.isEmpty()) throw VoiceException("There are no samples.")
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("name", displayName)
             .addFormDataPart("description", "Owner's own voice, recorded inside the app.")
@@ -66,11 +66,11 @@ class ElevenLabsProvider : VoiceProvider {
         return runCall(uploadClient.newCall(request)) { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw VoiceException(describe(response.code, body))
-            val parsed = try { JSONObject(body) } catch (e: Exception) { throw VoiceException("Samajh nahi aaya: ElevenLabs ka jawab padha nahi ja saka.") }
+            val parsed = try { JSONObject(body) } catch (e: Exception) { throw VoiceException("Could not read the ElevenLabs response.") }
             val id = parsed.optString("voice_id")
-            if (id.isBlank()) throw VoiceException("ElevenLabs ne voice id nahi di.")
+            if (id.isBlank()) throw VoiceException("ElevenLabs did not return a voice ID.")
             val note = if (parsed.optBoolean("requires_verification", false)) {
-                "ElevenLabs is voice ko use karne se pehle verification maang raha hai. elevenlabs.io par Voices mein jaakar verify karo."
+                "ElevenLabs needs verification before using this voice. Verify it under Voices at elevenlabs.io."
             } else null
             CreatedVoice(id, note)
         }
@@ -126,7 +126,7 @@ class ElevenLabsProvider : VoiceProvider {
                 }
                 response.use { r ->
                     if (!r.isSuccessful) throw VoiceException(describe(r.code, r.body?.string().orEmpty()))
-                    val stream = r.body?.byteStream() ?: throw VoiceException("ElevenLabs ne audio nahi bheji.")
+                    val stream = r.body?.byteStream() ?: throw VoiceException("ElevenLabs sent no audio.")
                     val buffer = ByteArray(8192)
                     var leftover = ByteArray(0) // PCM samples are 2 bytes; a chunk can end in the middle of one.
                     while (true) {
@@ -167,15 +167,15 @@ class ElevenLabsProvider : VoiceProvider {
     }
 
     private fun networkText(e: IOException): String =
-        "Internet ya ElevenLabs se connection nahi hua (${e.javaClass.simpleName})."
+        "Could not connect to the internet or ElevenLabs (${e.javaClass.simpleName})."
 
     /** Turns an ElevenLabs error body into one readable line. The server's own message is kept because it names the real cause. */
     private fun describe(code: Int, body: String): String {
         val server = serverMessage(body)
         val hint = when (code) {
-            401 -> "Key galat hai ya is key ke plan mein ye feature nahi hai."
-            402, 429 -> "Quota ya limit khatam ho gayi lagti hai."
-            422 -> "ElevenLabs ne request nahi maani (sample ya settings galat)."
+            401 -> "The key is wrong or its plan lacks this feature."
+            402, 429 -> "The quota or limit seems to be used up."
+            422 -> "ElevenLabs rejected the request (bad sample or settings)."
             else -> "ElevenLabs error."
         }
         return "$hint (HTTP $code)" + if (server.isNotBlank()) ": $server" else ""

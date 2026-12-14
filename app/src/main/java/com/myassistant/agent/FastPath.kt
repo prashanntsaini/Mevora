@@ -37,18 +37,18 @@ class FastPath(private val tools: Tools) {
         val text = normalize(raw)
         if (text.isEmpty()) return null
 
-        if (callEnd.matches(text)) return report(tools.execute("end_call", JSONObject()), "end_call", onAction, "Call kaat di.")
-        if (callAnswer.matches(text)) return report(tools.execute("answer_call", JSONObject()), "answer_call", onAction, "Call utha li.")
+        if (callEnd.matches(text)) return report(tools.execute("end_call", JSONObject()), "end_call", onAction, com.myassistant.data.Lang.pick("कॉल काट दी।", "Call ended."))
+        if (callAnswer.matches(text)) return report(tools.execute("answer_call", JSONObject()), "answer_call", onAction, com.myassistant.data.Lang.pick("कॉल उठा ली।", "Call answered."))
 
         (torch1.matchEntire(text) ?: torch2.matchEntire(text))?.groupValues?.get(1)?.let { word ->
             val value = if (word in onWords) "on" else "off"
             val result = tools.execute("toggle_setting", JSONObject().put("setting", "flashlight").put("value", value))
-            return report(result, "toggle_setting", onAction, "Flashlight $value kar di.")
+            return report(result, "toggle_setting", onAction, com.myassistant.data.Lang.pick("टॉर्च $value कर दी।", "Flashlight turned $value."))
         }
         (media1.matchEntire(text) ?: media2.matchEntire(text))?.groupValues?.get(1)?.let { word ->
             val action = if (word == "resume") "play" else word
             val result = tools.execute("media_control", JSONObject().put("action", action))
-            return report(result, "media_control", onAction, "Ho gaya.")
+            return report(result, "media_control", onAction, com.myassistant.data.Lang.pick("हो गया।", "Done."))
         }
 
         yt1.matchEntire(text)?.groupValues?.get(1)?.let { return youtube(it, onAction) }
@@ -87,15 +87,15 @@ class FastPath(private val tools: Tools) {
 
     private suspend fun youtube(query: String, onAction: (String) -> Unit): String? {
         val result = tools.execute("youtube_search", JSONObject().put("query", query))
-        return report(result, "youtube_search", onAction, "YouTube par $query dhoondh raha hoon.")
+        return report(result, "youtube_search", onAction, com.myassistant.data.Lang.pick("YouTube पर $query ढूँढ रहा हूँ।", "Searching YouTube for $query."))
     }
 
     private suspend fun openApp(name: String, onAction: (String) -> Unit): String? {
         val result = tools.execute("open_app", JSONObject().put("name", name))
         onAction("open_app: ${if (result.ok) "done" else "failed"}")
         return when {
-            result.ok -> "Ho gaya."
-            result.message.startsWith("Not opened") -> "Pehle assistant ko screen par laao, phir ye bolo."
+            result.ok -> com.myassistant.data.Lang.pick("हो गया।", "Done.")
+            result.message.startsWith("Not opened") -> com.myassistant.data.Lang.pick("पहले Mevora को स्क्रीन पर लाओ, फिर बोलो।", "Bring Mevora to the screen first, then say this.")
             else -> null
         }
     }
@@ -114,8 +114,8 @@ class FastPath(private val tools: Tools) {
         val result = tools.execute("phone_call", JSONObject().put("number", number))
         onAction("phone_call: ${if (result.ok) "done" else "failed"}")
         return when {
-            result.ok -> "${contact.getString("name")} ko call laga raha hoon."
-            result.message.contains("did not confirm") -> "Theek hai, call nahi kiya."
+            result.ok -> com.myassistant.data.Lang.pick("${contact.getString("name")} को कॉल लगा रहा हूँ।", "Calling ${contact.getString("name")}.")
+            result.message.contains("did not confirm") -> com.myassistant.data.Lang.pick("ठीक है, कॉल नहीं किया।", "Okay, I did not call.")
             else -> "Call nahi lag payi. ${result.message}"
         }
     }

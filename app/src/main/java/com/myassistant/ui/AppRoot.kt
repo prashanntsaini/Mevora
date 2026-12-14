@@ -1,12 +1,29 @@
 package com.myassistant.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 enum class Screen { HOME, SETTINGS, PERMISSIONS, VOICE, SKILLS, LOGS }
@@ -33,9 +50,37 @@ fun AppRoot(viewModel: AssistantViewModel = viewModel()) {
         }
     }
 
+    // Opening the app: the screen rises and settles in, while a soft colour bloom fades away on top.
+    var entered by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val reveal by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+        label = "reveal"
+    )
+
     JarvisTheme {
         BackHandler(enabled = screen != Screen.HOME) { up() }
-        Crossfade(targetState = screen, label = "screen") { target ->
+        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = reveal
+                    val scale = 0.94f + 0.06f * reveal
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = (1f - reveal) * 56f
+                }
+        ) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                (fadeIn(tween(340)) + scaleIn(initialScale = 0.96f, animationSpec = tween(340, easing = FastOutSlowInEasing))) togetherWith
+                    (fadeOut(tween(160)) + scaleOut(targetScale = 1.02f, animationSpec = tween(160)))
+            },
+            label = "screen"
+        ) { target ->
             when (target) {
                 Screen.HOME -> HomeScreen(
                     viewModel,
@@ -59,6 +104,25 @@ fun AppRoot(viewModel: AssistantViewModel = viewModel()) {
                 Screen.LOGS -> LogsScreen(onBack = { up() })
                 Screen.PERMISSIONS -> PermissionsScreen(onBack = { up() })
             }
+        }
+        }
+        // The colour bloom: bright at the very first frame, gone before the app has settled.
+        if (reveal < 0.995f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF4285F4).copy(alpha = 0.55f * (1f - reveal)),
+                                Color(0xFF9B59F5).copy(alpha = 0.35f * (1f - reveal)),
+                                Color(0xFFFF6BB5).copy(alpha = 0.18f * (1f - reveal)),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
         }
     }
 }

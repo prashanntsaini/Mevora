@@ -35,6 +35,7 @@ class OpenAiAgentLoop(
 
         val toolDefs = openAiTools(tools.definitions())
         var steps = 0
+        val partial = StringBuilder()
         while (steps < MAX_STEPS) {
             val body = JSONObject()
                 .put("model", model)
@@ -45,7 +46,7 @@ class OpenAiAgentLoop(
             steps++
 
             val choices = response.optJSONArray("choices")
-            if (choices == null || choices.length() == 0) return "AI se khaali jawab aaya. Dobara bolo."
+            if (choices == null || choices.length() == 0) return "Empty reply. Please try again."
             val choice = choices.getJSONObject(0)
             val reply = choice.getJSONObject("message")
             val calls = reply.optJSONArray("tool_calls")
@@ -73,13 +74,19 @@ class OpenAiAgentLoop(
                 continue
             }
 
-            if (choice.optString("finish_reason") == "length") return "Jawab bahut lamba ho gaya. Chhota command try karo."
-            val text = if (reply.isNull("content")) "" else reply.optString("content", "").trim()
-            val final = text.ifEmpty { "Ho gaya." }
+            val piece = if (reply.isNull("content")) "" else reply.optString("content", "")
+            partial.append(piece)
+            if (choice.optString("finish_reason") == "length") {
+                messages.put(message("assistant", piece))
+                messages.put(message("user", "Continue exactly where you stopped and finish every remaining part."))
+                continue
+            }
+            val text = partial.toString().trim()
+            val final = text.ifEmpty { "Done." }
             history.add(command, final)
             return final
         }
-        return "Main $MAX_STEPS steps mein ye poora nahi kar paaya."
+        return "I could not finish this within $MAX_STEPS steps."
     }
 
     private fun message(role: String, text: String) = JSONObject().put("role", role).put("content", text)

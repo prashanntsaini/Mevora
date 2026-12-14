@@ -6,8 +6,16 @@
 //   POST /openai/groq/chat/completions        -> Groq
 //   POST /openai/openrouter/chat/completions  -> OpenRouter
 //   ANY  /elevenlabs/v1/...                   -> ElevenLabs (voice clone, text-to-speech; audio is streamed)
-//   GET  /status                              -> how many keys each provider has and which are resting
+//   GET  /status                              -> (owner) how many keys each provider has and which are resting
+//   GET  /me                                  -> the caller's name, daily limit and what is left
+//   POST /admin/users                         -> (owner) make a personal token for one user
+//   GET  /admin/usage                         -> (owner) who used how much today
+//   POST /admin/revoke                        -> (owner) block one user at once
 //   GET  /health                              -> {"ok":true}
+//
+// WHO MAY CALL. APP_TOKEN is the owner's token: no daily limit, may use Claude and voice, may use /admin.
+// Every other person gets a personal token (see make-token.js or POST /admin/users) with its own daily limit.
+// A personal token may use Claude (paid) or voice only if it was made with those switched on.
 //
 // KEY POOLS. Give each provider as many keys as you like, in any of these environment variables:
 //   GEMINI_API_KEYS      = key1,key2,key3,...   (commas, spaces or new lines between keys)
@@ -22,24 +30,34 @@
 //   APP_TOKEN          (required) long random string; the same value goes into the app's Settings
 //   ALLOWED_MODELS     (optional) comma separated Claude model names; empty = any
 //   MAX_TOKENS_CAP     (optional) upper limit for max_tokens, default 4096
-//   RATE_PER_MINUTE    (optional) requests per minute per client IP, default 60
+//   RATE_PER_MINUTE    (optional) requests per minute per client IP, default 120
+//   DEFAULT_DAILY_LIMIT(optional) AI requests per day for a personal token made without a limit, default 100
+//                      (one spoken command uses about 1 to 4 requests)
+//   RATE_PER_USER      (optional) requests per minute per user, default 20
+//   DAY_OFFSET_MINUTES (optional) when the day changes, minutes after UTC midnight, default 330 (India)
+//   REVOKED_USERS      (optional) user ids to block for good, comma separated (ids are shown when a token is made)
+//   USER_TOKEN_SECRET  (optional) secret for signing personal tokens; default is derived from APP_TOKEN
 //   KEY_STRATEGY       (optional) "sticky" (default: stay on a key until its limit) or "round-robin"
 //   PORT               set by Render
 
 const http = require('http');
 const crypto = require('crypto');
 const { Readable } = require('stream');
+const tokens = require('./tokens');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_TOKEN = process.env.APP_TOKEN || '';
 const ALLOWED_MODELS = (process.env.ALLOWED_MODELS || '').split(',').map((s) => s.trim()).filter(Boolean);
-const MAX_TOKENS_CAP = Number(process.env.MAX_TOKENS_CAP || 4096);
-const RATE_PER_MINUTE = Number(process.env.RATE_PER_MINUTE || 60);
+const MAX_TOKENS_CAP = Number(process.env.MAX_TOKENS_CAP || 8192);
+const RATE_PER_MINUTE = Number(process.env.RATE_PER_MINUTE || 120);
+const DEFAULT_DAILY_LIMIT = Number(process.env.DEFAULT_DAILY_LIMIT || 100);
+const RATE_PER_USER = Number(process.env.RATE_PER_USER || 20);
+const DAY_OFFSET_MINUTES = Number(process.env.DAY_OFFSET_MINUTES || 330);
 const ROUND_ROBIN = (process.env.KEY_STRATEGY || '').toLowerCase() === 'round-robin';
 const MAX_BODY_BYTES = 1024 * 1024; // chat requests
 const MAX_UPLOAD_BYTES = 60 * 1024 * 1024; // voice samples
-const TOTAL_BUDGET_MS = 80_000; // the app waits 90 s
-const ATTEMPT_TIMEOUT_MS = 60_000;
+const TOTAL_BUDGET_MS = 170_000; // the app waits 180 s
+const ATTEMPT_TIMEOUT_MS = 150_000;
 
 const UPSTREAM = {
   anthropic: (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, ''),
@@ -259,6 +277,79 @@ setInterval(() => {
   for (const [ip, entry] of hits) if (entry.minute !== minute) hits.delete(ip);
 }, 60_000).unref();
 
+// ---------------------------------------------------------------- who is calling, limits
+
+const USER_SECRET = tokens.secretFor(APP_TOKEN);
+const revoked = new Set((process.env.REVOKED_USERS || '').split(/[\s,;]+/).filter(Boolean));
+const usage = new Map(); // user id -> { name, day, used, total, minute, mcount, limit }
+const dayNow = () => Math.floor((Date.now() + DAY_OFFSET_MINUTES * 60_000) / 86_400_000);
+const secondsToNextDay = () => Math.max(60, Math.ceil(((dayNow() + 1) * 86_400_000 - (Date.now() + DAY_OFFSET_MINUTES * 60_000)) / 1000));
+
+/** { admin } for the owner, { user } for a personal token, { blocked } for a revoked one, null for anything else. */
+function identify(req) {
+  const header = req.headers['authorization'] || '';
+  const m = /^Bearer (.+)$/.exec(header);
+  if (!m) return null;
+  if (tokenOk(header)) return { admin: true, id: 'owner', name: 'owner' };
+  const payload = tokens.verifyUserToken(USER_SECRET, m[1]);
+  if (!payload) return null;
+  if (revoked.has(payload.i)) return { blocked: true };
+  return { user: payload, id: payload.i, name: payload.n };
+}
+
+function limitOf(who) {
+  return who.admin ? 0 : who.user.l || DEFAULT_DAILY_LIMIT;
+}
+
+function usageEntry(who) {
+  const day = dayNow();
+  const minute = Math.floor(Date.now() / 60_000);
+  let u = usage.get(who.id);
+  if (!u) {
+    u = { name: who.name, day, used: 0, total: 0, minute, mcount: 0 };
+    usage.set(who.id, u);
+  }
+  if (u.day !== day) { u.day = day; u.used = 0; }
+  if (u.minute !== minute) { u.minute = minute; u.mcount = 0; }
+  u.limit = limitOf(who);
+  return u;
+}
+
+/** Counts one request for this caller. Returns null when allowed, or { status, message, retry } when not. */
+function charge(who) {
+  const u = usageEntry(who);
+  if (!who.admin) {
+    if (u.mcount >= RATE_PER_USER) {
+      return { status: 429, message: 'Too many requests. Wait a moment and try again.', retry: 30 };
+    }
+    if (u.used >= u.limit) {
+      return { status: 429, message: `Today’s limit (${u.limit} requests) is used up. Try again tomorrow.`, retry: secondsToNextDay() };
+    }
+  }
+  u.used += 1;
+  u.mcount += 1;
+  u.total += 1;
+  return null;
+}
+
+// Too many wrong tokens from one address: slow the guessing down.
+const fails = new Map();
+function failedTooOften(ip) {
+  const minute = Math.floor(Date.now() / 60_000);
+  const e = fails.get(ip);
+  return !!e && e.minute === minute && e.count >= 20;
+}
+function noteFail(ip) {
+  const minute = Math.floor(Date.now() / 60_000);
+  const e = fails.get(ip);
+  if (!e || e.minute !== minute) fails.set(ip, { minute, count: 1 });
+  else e.count += 1;
+}
+setInterval(() => {
+  const minute = Math.floor(Date.now() / 60_000);
+  for (const [ip, e] of fails) if (e.minute !== minute) fails.delete(ip);
+}, 60_000).unref();
+
 function send(res, status, body, extraHeaders = {}) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), ...extraHeaders });
@@ -379,6 +470,47 @@ function callWithPoolMethod(method, pool, build, opts) {
   return callWithPool(pool, (key) => ({ ...build(key), method }), opts);
 }
 
+function denied(res, blockedInfo) {
+  send(res, blockedInfo.status, { error: { message: blockedInfo.message } }, blockedInfo.retry ? { 'Retry-After': String(blockedInfo.retry) } : {});
+}
+
+async function readSmallJson(req) {
+  try {
+    const value = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (e) {
+    return null;
+  }
+}
+
+async function handleAdmin(req, res, path) {
+  if (req.method === 'POST' && path === '/admin/users') {
+    const b = await readSmallJson(req);
+    if (!b) return send(res, 400, { error: { message: 'Invalid JSON' } });
+    const { token, payload } = tokens.makeUserToken(USER_SECRET, {
+      name: b.name, limit: Number(b.daily_limit), voice: !!b.voice, claude: !!b.claude, days: Number(b.days) || 0,
+    });
+    return send(res, 200, {
+      token, id: payload.i, name: payload.n, daily_limit: payload.l || DEFAULT_DAILY_LIMIT,
+      claude: !!payload.c, voice: !!payload.v, expires: payload.e ? new Date(payload.e * 1000).toISOString() : null,
+    });
+  }
+  if (req.method === 'GET' && path === '/admin/usage') {
+    const day = dayNow();
+    const users = [...usage.entries()].map(([id, u]) => ({
+      id, name: u.name, used_today: u.day === day ? u.used : 0, total_since_start: u.total, daily_limit: u.limit || null, blocked: revoked.has(id),
+    }));
+    return send(res, 200, { day_offset_minutes: DAY_OFFSET_MINUTES, users, revoked: [...revoked] });
+  }
+  if (req.method === 'POST' && path === '/admin/revoke') {
+    const b = await readSmallJson(req);
+    if (!b || typeof b.id !== 'string' || !b.id) return send(res, 400, { error: { message: 'Send {"id":"..."}' } });
+    revoked.add(b.id);
+    return send(res, 200, { revoked: [...revoked], note: 'Add these ids to REVOKED_USERS in Render to keep them blocked after a restart.' });
+  }
+  return send(res, 404, { error: { message: 'Not found' } });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const [path, queryRaw] = (req.url || '').split('?');
@@ -387,19 +519,52 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (path === '/' || path === '/health')) return send(res, 200, { ok: true });
 
     const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').toString().split(',')[0].trim();
-    if (!tokenOk(req.headers['authorization'])) return send(res, 401, { error: { message: 'Bad or missing token' } });
+    if (failedTooOften(ip)) return send(res, 429, { error: { message: 'Too many wrong attempts. Wait one minute.' } }, { 'Retry-After': '60' });
     if (limited(ip)) return send(res, 429, { error: { message: 'Too many requests, slow down' } });
 
-    if (req.method === 'GET' && path === '/status') {
-      const out = {};
-      for (const [name, pool] of Object.entries(pools)) out[name] = pool.summary();
-      return send(res, 200, out);
+    const who = identify(req);
+    if (!who) {
+      noteFail(ip);
+      return send(res, 401, { error: { message: 'The token is wrong or empty. Enter your token in the app under Settings > Server.' } });
     }
-    if (req.method === 'POST' && path === '/v1/messages') return await handleClaude(req, res);
+    if (who.blocked) return send(res, 403, { error: { message: 'Your access has been blocked.' } });
+
+    if (req.method === 'GET' && path === '/me') {
+      const u = usageEntry(who);
+      return send(res, 200, {
+        name: who.name, admin: !!who.admin, daily_limit: who.admin ? null : u.limit, used_today: u.used,
+        remaining_today: who.admin ? null : Math.max(0, u.limit - u.used), claude: !!(who.admin || who.user.c), voice: !!(who.admin || who.user.v),
+      });
+    }
+    if (path.startsWith('/admin/') || path === '/status') {
+      if (!who.admin) return send(res, 403, { error: { message: 'Owner only.' } });
+      if (req.method === 'GET' && path === '/status') {
+        const out = {};
+        for (const [name, pool] of Object.entries(pools)) out[name] = pool.summary();
+        return send(res, 200, out);
+      }
+      return await handleAdmin(req, res, path);
+    }
+
+    if (req.method === 'POST' && path === '/v1/messages') {
+      if (!who.admin && !who.user.c) return send(res, 403, { error: { message: 'Claude (paid) is not enabled for your token.' } });
+      const no = charge(who);
+      if (no) return denied(res, no);
+      return await handleClaude(req, res);
+    }
     const m = /^\/openai\/(gemini|groq|openrouter)\/chat\/completions$/.exec(path);
-    if (req.method === 'POST' && m) return await handleOpenAiFormat(m[1], req, res);
+    if (req.method === 'POST' && m) {
+      const no = charge(who);
+      if (no) return denied(res, no);
+      return await handleOpenAiFormat(m[1], req, res);
+    }
     const e = /^\/elevenlabs(\/.*)$/.exec(path);
-    if (e) return await handleEleven(req, res, e[1], query);
+    if (e) {
+      if (!who.admin && !who.user.v) return send(res, 403, { error: { message: 'Voice is not enabled for your token.' } });
+      const no = charge(who);
+      if (no) return denied(res, no);
+      return await handleEleven(req, res, e[1], query);
+    }
 
     return send(res, 404, { error: { message: 'Not found' } });
   } catch (err) {

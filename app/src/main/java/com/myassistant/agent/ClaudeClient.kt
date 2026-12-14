@@ -25,14 +25,14 @@ class ClaudeClient {
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
         .build()
 
     /** Sends one Messages API request. Cancelling the coroutine cancels the HTTP call. */
     suspend fun send(apiKey: String, body: JSONObject): JSONObject = suspendCancellableCoroutine { cont ->
         val route = routeProvider()
         if (route != null && !route.baseUrl.startsWith("https://")) {
-            cont.resumeWithException(ApiException(0, "Proxy URL https:// se shuru hona chahiye."))
+            cont.resumeWithException(ApiException(0, "The proxy URL must start with https://."))
             return@suspendCancellableCoroutine
         }
         val builder = Request.Builder()

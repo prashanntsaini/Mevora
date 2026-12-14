@@ -41,7 +41,7 @@ class ClonedVoicePlayer(private val provider: VoiceProvider, private val cache: 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!started) throw e as? VoiceException ?: VoiceException(e.message ?: "Awaaz nahi bani.")
+                if (!started) throw e as? VoiceException ?: VoiceException(e.message ?: "Could not create audio.")
             } finally {
                 runCatching { out?.close() }
                 out = null

@@ -85,7 +85,7 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(trigger, { trigger = it }, label = { Text("Jab main bolun (jaise: good morning)") })
-                    OutlinedTextField(steps, { steps = it }, label = { Text("Tab ye karo (jaise: time batao, reminders padho, YouTube kholo)") })
+                    OutlinedTextField(steps, { steps = it }, label = { Text("What to do (e.g. tell the time, read reminders, open YouTube)") })
                 }
             },
             confirmButton = {
@@ -101,7 +101,7 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Skills aur Macros") },
+                title = { Text("Skills and Macros") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 }
@@ -114,7 +114,7 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
         ) {
             Text("Skills", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Band ki hui skill AI ko dikhti hi nahi aur app mein bhi nahi chalti.",
+                "A skill that is off is hidden from the AI and does not run in the app.",
                 style = MaterialTheme.typography.bodySmall
             )
             SkillCatalog.all.forEach { skill ->
@@ -133,10 +133,10 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
 
             Text("Macros", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Jo phrase aap bologe wahi (poora) macro chalayega. Hindi aur English dono phrase alag macro banao.",
+                "Only the exact full phrase runs a macro. Make a separate macro for each phrase.",
                 style = MaterialTheme.typography.bodySmall
             )
-            if (macros.isEmpty()) Text("Abhi koi macro nahi hai.")
+            if (macros.isEmpty()) Text("No macros yet.")
             macros.forEach { macro ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
@@ -150,7 +150,7 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
 
             Text("Yaaddasht (${notes.size})", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Ye notes har command ke saath AI ko bheje jaate hain. Bolkar bhi add kar sakte ho: \"yaad rakho ki mummy ka number ...\".",
+                "These notes are sent to the AI with every command. You can also add by voice: \"remember that mom's number is ...\".",
                 style = MaterialTheme.typography.bodySmall
             )
             notes.forEach { note ->
@@ -162,7 +162,7 @@ fun SkillsScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
             if (notes.isNotEmpty()) OutlinedButton(onClick = { edit { device.memory.clearNotes() } }) { Text("Saari yaaddasht mita do") }
 
             Text("Reminders (${reminders.size})", style = MaterialTheme.typography.titleMedium)
-            if (reminders.isEmpty()) Text("Koi pending reminder nahi.")
+            if (reminders.isEmpty()) Text("No pending reminders.")
             reminders.forEach { reminder ->
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text("${TimeParse.describe(reminder.atMillis)}: ${reminder.text}", Modifier.weight(1f))

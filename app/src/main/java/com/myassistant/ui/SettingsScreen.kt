@@ -188,15 +188,15 @@ fun SettingsScreen(
                     draft.assistantName, "name personality language hindi english naam bhasha",
                 ) { open(Page.ASSISTANT) },
                 SettingItem(
-                    "Your assistant", Icons.Default.Lock, "API keys", "Gemini, Groq, OpenRouter, Claude",
-                    (if (draft.serverMode) "Server par" else "$addedKeys added"), "api key keys gemini groq openrouter claude chatgpt model ai provider",
+                    "Your assistant", Icons.Default.Lock, "API keys", "Gemini, Groq, OpenRouter",
+                    (if (draft.serverMode) "On server" else "$addedKeys added"), "api key keys gemini groq openrouter claude chatgpt model ai provider",
                 ) { open(Page.API_KEYS) },
                 SettingItem(
-                    "Your assistant", Icons.Default.Notifications, "Wake word", "\"Jarvis\" bolkar jagao",
+                    "Your assistant", Icons.Default.Notifications, "Wake word", "Wake it by saying \"Jarvis\"",
                     if (draft.wakeEnabled) "On" else "Off", "wake word vosk offline picovoice porcupine access key ppn hey jarvis",
                 ) { open(Page.WAKE) },
                 SettingItem(
-                    "Your assistant", Icons.Default.Face, "Voice and speech", "Awaaz, speed, pitch",
+                    "Your assistant", Icons.Default.Face, "Voice and speech", "Voice, speed, pitch",
                     null, "voice awaaz speed pitch tts clone elevenlabs studio",
                 ) { open(Page.VOICE) },
                 SettingItem(
@@ -204,7 +204,7 @@ fun SettingsScreen(
                     null, "skills notes macros reminders yaaddasht",
                 ) { onSkills() },
                 SettingItem(
-                    "How you use ${draft.assistantName}", Icons.Default.Menu, "Action log", "Kya suna, kya kiya, kya bola",
+                    "How you use ${draft.assistantName}", Icons.Default.Menu, "Action log", "What was heard, done and said",
                     null, "log history action itihas",
                 ) { onLogs() },
                 SettingItem(
@@ -216,15 +216,15 @@ fun SettingsScreen(
                     null, "look glow card theme animation orb",
                 ) { open(Page.LOOK) },
                 SettingItem(
-                    "Look and control", Icons.Default.Settings, "Screen control", "Kin apps mein tap aur type kar sake",
+                    "Look and control", Icons.Default.Settings, "Screen control", "Apps where it can tap and type",
                     "${draft.allowedApps.size} apps", "screen control apps allowed accessibility dm follow limit cap",
                 ) { open(Page.SCREEN) },
                 SettingItem(
-                    "Advanced", Icons.Default.Share, "Server (keys)", "Saari keys Render server par, phone mein nahi",
+                    "Advanced", Icons.Default.Share, "Server (keys)", "All keys on the Render server, none on the phone",
                     if (draft.proxyEnabled) "On" else "Off", "claude proxy server render token",
                 ) { open(Page.PROXY) },
                 SettingItem(
-                    "Advanced", Icons.Default.Info, "Privacy", "Data kahan jaata hai",
+                    "Advanced", Icons.Default.Info, "Privacy", "Where your data goes",
                     null, "privacy data gopniyata",
                 ) { open(Page.PRIVACY) }
             )
@@ -305,7 +305,7 @@ private fun MainPage(items: List<SettingItem>, query: String, onQuery: (String) 
             SectionHeader("Results")
             if (hits.isEmpty()) {
                 Text(
-                    "Kuch nahi mila.",
+                    "Nothing found.",
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -405,7 +405,7 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun AssistantPage(draft: Settings, onChange: (Settings) -> Unit) {
-    SwitchRow("Assistant on", "Band karoge to koi command nahi chalega", draft.enabled) { onChange(draft.copy(enabled = it)) }
+    SwitchRow("Assistant on", "No commands will run while off", draft.enabled) { onChange(draft.copy(enabled = it)) }
     Field("Assistant name", draft.assistantName) { onChange(draft.copy(assistantName = it)) }
     Field("Personality", draft.personality) { onChange(draft.copy(personality = it)) }
     Label("Reply language")
@@ -418,7 +418,7 @@ private fun AssistantPage(draft: Settings, onChange: (Settings) -> Unit) {
             )
         }
     }
-    Label("Main bolta hoon (speech recognition)")
+    Label("I speak (speech recognition)")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("hi-IN" to "Hindi / Hinglish", "en-IN" to "English").forEach { (locale, label) ->
             FilterChip(
@@ -449,14 +449,14 @@ private fun ApiKeysPage(
 ) {
     if (draft.serverMode) {
         Hint(
-            "Server mode on hai: saari keys aapke Render server par hain, phone mein koi key nahi. " +
-                "Ek key ki limit khatam hone par server khud agli key (jaise Gemini ki 25+ keys mein se) laga deta hai, baat-cheet ki memory wahi rehti hai. " +
-                "Yahan sirf provider ka order, model aur on/off badlo. Test dabane par server ke through check hota hai."
+            "Server mode is on: all keys are on your Render server, none on the phone. " +
+                "When a key hits its limit, the server uses the next key and keeps the conversation memory. " +
+                "Here you only change model order, model ID and on/off. Test checks through the server."
         )
     } else {
         Hint(
-            "Upar wala pehle try hota hai. Limit lage ya key galat ho to ye apne-aap agle par chala jaata hai. " +
-                "Jis provider ki key khaali hai wo chhoda jaata hai. Keys phone mein encrypted rehti hain."
+            "The top one is tried first. On a limit or bad key, the next one takes over automatically. " +
+                "Models without a key are skipped. Keys are stored encrypted on the phone."
         )
     }
     val ordered = draft.orderedProviders()
@@ -511,7 +511,7 @@ private fun ProviderCard(
                 Switch(checked = enabled, onCheckedChange = onEnabled)
             }
             if (showKey) {
-                Hint("Key yahan se milti hai: ${provider.keyPage}")
+                Hint("Get a key here: ${provider.keyPage}")
                 OutlinedTextField(
                     value = key,
                     onValueChange = onKey,
@@ -559,9 +559,9 @@ private fun WakePage(
         }
     }
     Hint(
-        "App band ya screen par kahin aur ho, tab bhi \"Jarvis\" bolkar assistant ko jaga sakte ho. " +
-            "Phone locked ho to wake word kaam nahi karta (suraksha ke liye). " +
-            "Mic chalu rehne se battery thodi zyada lagti hai, aur notification hamesha dikhega."
+        "You can wake the assistant by saying \"Jarvis\" even when the app is closed or in the background. " +
+            "The wake word does not work while the phone is locked (for safety). " +
+            "Keeping the mic on uses a bit more battery, and a notification always shows."
     )
     SwitchRow("Wake word on", null, draft.wakeEnabled) { onChange(draft.copy(wakeEnabled = it)) }
     Label("Engine")
@@ -576,14 +576,14 @@ private fun WakePage(
     }
     if (draft.wakeEngine == WakeEngineType.OFFLINE) {
         Hint(
-            "Bina account aur bina key ke, poori tarah phone par chalta hai (Vosk). " +
-                "Pehli baar ek chhota model (lagbhag 40 MB) download karna padta hai, uske baad internet nahi chahiye. " +
-                "Bolo: \"Jarvis\"."
+            "Runs fully on the phone without an account or key (Vosk). " +
+                "A small model (about 40 MB) is downloaded once; no internet is needed after that. " +
+                "Say: \"Jarvis\"."
         )
         when {
-            model.ready -> Text("Model tayyar hai.", color = MaterialTheme.colorScheme.primary)
+            model.ready -> Text("Model is ready.", color = MaterialTheme.colorScheme.primary)
             model.progress >= 0 -> {
-                Label("Download ho raha hai… ${model.progress}%")
+                Label("Downloading… ${model.progress}%")
                 LinearProgressIndicator(progress = { model.progress / 100f }, modifier = Modifier.fillMaxWidth())
             }
             else -> {
@@ -591,13 +591,13 @@ private fun WakePage(
                     Text(model.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(onClick = { VoskModel.download(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Model download karo (40 MB)")
+                    Text("Download model (40 MB)")
                 }
             }
         }
     } else {
         Hint(
-            "Ye Picovoice Porcupine se chalta hai: pehchaan phone par hi hoti hai, sirf key ki jaanch ke liye internet chahiye. " +
+            "Runs on Picovoice Porcupine: detection is on the phone; internet is only needed to check the key. " +
                 "Free AccessKey: console.picovoice.ai"
         )
         OutlinedTextField(
@@ -613,20 +613,20 @@ private fun WakePage(
     Slider(value = draft.wakeSensitivity, onValueChange = { onChange(draft.copy(wakeSensitivity = it)) }, valueRange = 0.1f..0.95f)
     Hint(
         if (draft.wakeEngine == WakeEngineType.OFFLINE) {
-            "Zyada = sabse tez, par galat trigger bhi. 0.35 se neeche wo poora shabd sunke hi jaagta hai (thoda dheema, par pakka)."
+            "Higher = faster, but more false triggers. Below 0.35 it waits for the whole word (slower but reliable)."
         } else {
-            "Zyada = jaldi sunta hai, par galat trigger bhi hote hain."
+            "Higher = more responsive, but more false triggers."
         }
     )
     if (draft.wakeEngine == WakeEngineType.PICOVOICE) {
         Label("Wake word")
         Text(
-            if (draft.wakeCustomPpn) "Aapki apni .ppn file" else "Built-in \"Jarvis\"",
+            if (draft.wakeCustomPpn) "Your own .ppn file" else "Built-in \"Jarvis\"",
             style = MaterialTheme.typography.bodyLarge
         )
-        Hint("Apne assistant ke naam ke liye console.picovoice.ai par Android ke liye .ppn banao aur yahan chuno.")
+        Hint("To use your assistant's name, create an Android .ppn at console.picovoice.ai and choose it here.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text(".ppn file chuno") }
+            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Choose .ppn file") }
             if (draft.wakeCustomPpn) {
                 TextButton(onClick = {
                     viewModel.removeWakeWord()
@@ -642,9 +642,9 @@ private fun WakePage(
 private fun VoicePage(draft: Settings, viewModel: AssistantViewModel, onVoice: () -> Unit, onChange: (Settings) -> Unit) {
     var showVoices by remember { mutableStateOf(false) }
     var voices by remember { mutableStateOf(viewModel.voiceChoices()) }
-    Hint("Ye aapke phone ki Text-to-speech awaazein hain. Ye tab chalti hain jab aapki clone awaaz off ho ya na chal sake.")
+    Hint("These are your phone's text-to-speech voices, used when the cloned voice is off or unavailable.")
     Button(onClick = onVoice, modifier = Modifier.fillMaxWidth()) {
-        Text(if (draft.cloneVoiceId.isBlank()) "Voice Studio: apni awaaz banao" else "Voice Studio: meri clone awaaz")
+        Text(if (draft.cloneVoiceId.isBlank()) "Voice Studio: create your voice" else "Voice Studio: my cloned voice")
     }
     Label("Speed: ${"%.1f".format(draft.ttsRate)}x")
     Slider(value = draft.ttsRate, onValueChange = { onChange(draft.copy(ttsRate = it)) }, valueRange = 0.5f..2.0f)
@@ -654,15 +654,15 @@ private fun VoicePage(draft: Settings, viewModel: AssistantViewModel, onVoice: (
         OutlinedButton(onClick = {
             voices = viewModel.voiceChoices()
             showVoices = !showVoices
-        }) { Text(if (showVoices) "Awaazein chhupao" else "Awaaz chuno") }
+        }) { Text(if (showVoices) "Awaazein chhupao" else "Choose voice") }
         Button(onClick = { viewModel.testVoice(draft.ttsVoice, draft.ttsRate, draft.ttsPitch) }) { Text("Sunke dekho") }
     }
     Hint(
-        "Abhi: " + (voices.firstOrNull { it.name == draft.ttsVoice }?.label ?: if (draft.ttsVoice.isEmpty()) "phone ki default awaaz" else draft.ttsVoice)
+        "Abhi: " + (voices.firstOrNull { it.name == draft.ttsVoice }?.label ?: if (draft.ttsVoice.isEmpty()) "phone default voice" else draft.ttsVoice)
     )
     if (!showVoices) return
     if (voices.isEmpty()) {
-        Hint("Koi awaaz nahi mili. Phone ki Settings > Text-to-speech mein Hindi voice data install karo, phir dobara dabao.")
+        Hint("No voices found. Install English voice data in phone Settings > Text-to-speech, then try again.")
     }
     Text(
         "Default (phone khud chune)",
@@ -681,9 +681,9 @@ private fun VoicePage(draft: Settings, viewModel: AssistantViewModel, onVoice: (
 @Composable
 private fun LookPage(draft: Settings, viewModel: AssistantViewModel, onChange: (Settings) -> Unit) {
     Hint(
-        "Jab assistant sun raha ho, soch raha ho ya bol raha ho, kisi bhi app ke upar rangeen glow aur ek chhota card dikhta hai. " +
-            "Dusri apps ke upar dikhne ke liye Accessibility ya \"Display over other apps\" on honi chahiye. " +
-            "Glow aapki live awaaz ke saath chalta hai."
+        "While listening, thinking or speaking, a colorful glow and small card appear over any app. " +
+            "To show over other apps, turn on Accessibility or \"Display over other apps\". " +
+            "The glow moves with your live voice."
     )
     Label("Style")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -697,8 +697,8 @@ private fun LookPage(draft: Settings, viewModel: AssistantViewModel, onChange: (
     }
     Label("Glow intensity: ${"%.0f".format(draft.glowIntensity * 100)}%")
     Slider(value = draft.glowIntensity, onValueChange = { onChange(draft.copy(glowIntensity = it)) }, valueRange = 0.3f..1.0f)
-    SwitchRow("Animation on", "Band karo = kam hilna-dulna", draft.visualAnimations) { onChange(draft.copy(visualAnimations = it)) }
-    SwitchRow("Meri baat screen par dikhao", null, draft.showWords) { onChange(draft.copy(showWords = it)) }
+    SwitchRow("Animation on", "Off = less motion", draft.visualAnimations) { onChange(draft.copy(visualAnimations = it)) }
+    SwitchRow("Show my words on screen", null, draft.showWords) { onChange(draft.copy(showWords = it)) }
     Label("Theme")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         VisualTheme.entries.forEach { theme ->
@@ -712,7 +712,7 @@ private fun LookPage(draft: Settings, viewModel: AssistantViewModel, onChange: (
     Button(onClick = { viewModel.previewVisual(draft) }, modifier = Modifier.fillMaxWidth()) {
         Text("Preview (har state 2 second)")
     }
-    Hint("Preview mein Sunna, Sochna, Bolna, Haan/Nahi aur Error ek ke baad ek dikhte hain.")
+    Hint("Preview shows Listening, Thinking, Speaking, Yes/No and Error one after another.")
 }
 
 @Composable
@@ -724,8 +724,8 @@ private fun ScreenPage(draft: Settings, onChange: (Settings) -> Unit) {
     Field("Daily follows per app", draft.followCap.toString()) {
         onChange(draft.copy(followCap = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0))
     }
-    Label("Screen control wali apps (${draft.allowedApps.size})")
-    Hint("Sirf in apps mein assistant screen padh aur tap kar sakta hai. Banking, payment, SMS ya password apps ko on mat karo.")
+    Label("Screen control apps (${draft.allowedApps.size})")
+    Hint("The assistant can read and tap only in these apps. Do not enable banking, payment, SMS or password apps.")
     val apps = remember {
         val pm = context.packageManager
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -750,11 +750,12 @@ private fun ScreenPage(draft: Settings, onChange: (Settings) -> Unit) {
 @Composable
 private fun ProxyPage(draft: Settings, token: String, onToken: (String) -> Unit, onChange: (Settings) -> Unit) {
     Hint(
-        "Apna server (proxy/ folder, Render par) saari API keys sambhalta hai: Gemini (kitni bhi keys), Groq, OpenRouter, Claude aur ElevenLabs. " +
-            "On karne par saare AI aur awaaz ke requests server se jaate hain aur phone mein koi key nahi chahiye. " +
-            "Ek key ki limit khatam hone par server agli key par chala jaata hai. URL https:// se shuru hona chahiye."
+        "Your server (proxy/ folder, on Render) manages all API keys: Gemini (any number), Groq, OpenRouter and ElevenLabs. " +
+            "When on, all AI and voice requests go through the server and no key is needed on the phone. " +
+            "When a key hits its limit, the server moves to the next one. The URL must start with https://. " +
+            "You get the token from Aapar Group; each person has their own token and daily limit. It is stored encrypted on this phone."
     )
-    SwitchRow("Server mode (keys server par)", null, draft.proxyEnabled) { onChange(draft.copy(proxyEnabled = it)) }
+    SwitchRow("Server mode (keys on server)", null, draft.proxyEnabled) { onChange(draft.copy(proxyEnabled = it)) }
     OutlinedTextField(
         value = draft.proxyUrl,
         onValueChange = { onChange(draft.copy(proxyUrl = it)) },
@@ -765,7 +766,7 @@ private fun ProxyPage(draft: Settings, token: String, onToken: (String) -> Unit,
     OutlinedTextField(
         value = token,
         onValueChange = onToken,
-        label = { Text("Server token (APP_TOKEN)") },
+        label = { Text("Your personal token (the one given to you)") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth()
@@ -775,10 +776,11 @@ private fun ProxyPage(draft: Settings, token: String, onToken: (String) -> Unit,
 @Composable
 private fun PrivacyPage() {
     Hint(
-        "Seedhe commands (X kholo, X ko call karo) phone par hi chalte hain. Baaki commands ka text aapke chune hue AI provider ko jaata hai (Gemini, Groq, OpenRouter ya Claude). App na mila to installed apps ke naam, aur contact search par milte-julte contacts ke naam aur number bhi jaate hain."
+        "Simple commands (open X, call X) run on the phone. Other command text goes to the model's AI provider (Gemini, Groq or OpenRouter). If an app or contact is not found, similar app names, contact names and numbers are sent too."
     )
-    Hint("Screen control ke waqt allowed app ki screen ka text bhi AI provider ko jaata hai. Free services aapka text log ya training me use kar sakti hain, isliye private baatein mat bolo.")
-    Hint("Speech-to-text aapke phone ki speech service karti hai, jo audio online bhej sakti hai.")
-    Hint("Awaaz clone karne ke liye aapki recording ElevenLabs ko jaati hai, aur har jawab ka text bhi usi ko jaata hai jab clone awaaz on ho.")
-    Hint("Wake word ki awaaz phone par hi pehchani jaati hai. Baaki sab (log, notes, macros, reminders) sirf phone mein rehta hai.")
+    Hint("During screen control, text from the allowed app's screen also goes to the AI provider. Free services may log or train on it, so do not say private things.")
+    Hint("Speech-to-text is done by your phone's speech service, which may send audio online.")
+    Hint("In server mode your command text passes through the Aapar Group server to the AI provider. The server does not save or log the text, only request counts.")
+    Hint("To clone a voice, your recordings go to ElevenLabs, as does reply text while the cloned voice is on. Voice features work only if enabled for your token.")
+    Hint("The wake word is detected on the phone. Logs, notes, macros and reminders are stored on the phone.")
 }

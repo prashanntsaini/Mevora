@@ -250,7 +250,7 @@ class AssistantVisual {
             0 -> {
                 question = null; yes = null; no = null
                 _state = VisualState.LISTENING
-                _text = "Kal subah paanch baje ka alarm laga do"
+                _text = "Set an alarm for five tomorrow morning"
                 _statusLine = ""
                 _fakeLevel = false
             }
@@ -261,7 +261,7 @@ class AssistantVisual {
             }
             2 -> {
                 _state = VisualState.SPEAKING
-                _text = "Theek hai, alarm laga diya."
+                _text = "Okay, alarm set."
                 _statusLine = ""
                 _fakeLevel = true
             }
@@ -269,7 +269,7 @@ class AssistantVisual {
                 _fakeLevel = false
                 _level = 0f
                 _text = ""
-                question = "Preview: Rahul ko call karun?"
+                question = "Preview: Call Rahul?"
                 yes = { skipPreviewStep() }
                 no = { skipPreviewStep() }
                 _state = VisualState.CONFIRMING

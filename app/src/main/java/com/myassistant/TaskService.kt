@@ -32,7 +32,7 @@ class TaskService : Service() {
         )
         val notification = Notification.Builder(this, "task")
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Assistant kaam kar raha hai")
+            .setContentTitle("Mevora is working")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "STOP", stop).build())
             .build()

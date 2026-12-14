@@ -102,8 +102,8 @@ class WakeService : Service() {
             )
             val notification = Notification.Builder(context, CHANNEL_NOTICE)
                 .setSmallIcon(R.drawable.ic_mic)
-                .setContentTitle("Wake word band hai")
-                .setContentText("Phone restart hua. Sunna dobara shuru karne ke liye ek baar app kholo.")
+                .setContentTitle("Wake word is off")
+                .setContentText("Phone restarted. Open the app once to resume listening.")
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
@@ -125,7 +125,7 @@ class WakeService : Service() {
     @Volatile private var paused = false
     @Volatile private var masterOn = true
     @Volatile private var assistantName = "Assistant"
-    @Volatile private var status = "Shuru ho raha hai…"
+    @Volatile private var status = "Starting…"
 
     // Touched only on the engine thread.
     private var manager: WakeEngine? = null
@@ -192,7 +192,9 @@ class WakeService : Service() {
     private fun notification(): Notification {
         val listen = PendingIntent.getActivity(
             this, 1,
-            Intent(this, MainActivity::class.java).setAction(ACTION_LISTEN),
+            Intent(this, AssistOverlayActivity::class.java)
+                .setAction(ACTION_LISTEN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val off = PendingIntent.getService(
@@ -200,13 +202,13 @@ class WakeService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("$assistantName tayyar hai")
+            .setContentTitle("$assistantName is ready")
             .setContentText(status)
             .setStyle(Notification.BigTextStyle().bigText(status))
             .setContentIntent(listen)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Bolo", listen).build())
-            .addAction(Notification.Action.Builder(null, "Band karo", off).build())
+            .addAction(Notification.Action.Builder(null, "Speak", listen).build())
+            .addAction(Notification.Action.Builder(null, "Turn off", off).build())
             .build()
     }
 
@@ -237,19 +239,19 @@ class WakeService : Service() {
             if (m != null && !paused && !listening) {
                 m.start()
                 listening = true
-                setStatus("Sun raha hoon. Bolo \"${wakeLabel()}\".")
+                setStatus("Listening. Say \"${wakeLabel()}\".")
             } else if ((m == null || paused) && listening) {
                 m?.stop()
                 listening = false
             }
         } catch (e: Exception) {
             listening = false
-            setStatus("Mic nahi chala: ${e.message?.take(100)}")
+            setStatus("Mic failed: ${e.message?.take(100)}")
         }
     }
 
     private fun wakeLabel(): String =
-        if (lastConfig?.custom == true && keywordFile(this).exists()) "apna wake word" else "Jarvis"
+        if (lastConfig?.custom == true && keywordFile(this).exists()) "your wake word" else "Jarvis"
 
     private suspend fun rebuild(config: Config) {
         val key = withContext(Dispatchers.IO) { app.settings.wakeKey() }
@@ -258,11 +260,11 @@ class WakeService : Service() {
             val offline = config.engine == WakeEngineType.OFFLINE
             when {
                 !hasPermission(Manifest.permission.RECORD_AUDIO) ->
-                    setStatus("Mic permission chahiye. Setup mein Microphone allow karo.")
+                    setStatus("Microphone permission is needed. Allow it in Setup.")
                 offline && !VoskModel.isReady(this@WakeService) ->
-                    setStatus("Offline wake word ka model download karo: Settings > Wake word. \"Bolo\" button abhi bhi chalta hai.")
+                    setStatus("Download the offline wake word model: Settings > Wake word. The \"Speak\" button still works.")
                 !offline && key.isBlank() ->
-                    setStatus("Wake word band hai: Settings mein Picovoice key daalo. \"Bolo\" button abhi bhi chalta hai.")
+                    setStatus("Wake word is off: add a Picovoice key in Settings. The \"Speak\" button still works.")
                 else -> try {
                     manager = if (offline) {
                         VoskWake(
@@ -281,10 +283,10 @@ class WakeService : Service() {
                         PorcupineWake(builder.build(applicationContext, PorcupineManagerCallback { onWake() }))
                     }
                     applyListening()
-                    if (paused) setStatus("App khuli hai, mic app ke paas hai. Band karne par main sunna shuru karunga.")
+                    if (paused) setStatus("The app is open and using the mic. I will listen again when you close it.")
                 } catch (e: Exception) {
                     manager = null
-                    setStatus("Wake word shuru nahi hua: ${e.message?.take(140)}")
+                    setStatus("Wake word did not start: ${e.message?.take(140)}")
                 }
             }
         }

@@ -1,6 +1,7 @@
 # My Assistant — Server mode (all keys on Render, none on the phone)
 **New:** Settings > Server (keys): switch on, enter your Render URL and APP_TOKEN. Then Gemini (25+ keys), Groq, OpenRouter, Claude and ElevenLabs all go through your server and the phone holds no key.
 When one key hits its limit the server uses the next key and repeats the same request, so the conversation continues without loss. See `proxy/README.md`.
+**Many people:** each person gets a personal token with their own daily limit (see `proxy/README.md`, section "Many people"). The server address is already filled in the app.
 This change was written without an Android SDK and has not been compiled; if Android Studio shows a red error, send me the exact text.
 
 # My Assistant — Phase 7A (colourful assistant screen) on top of Phase 6

@@ -31,6 +31,7 @@ import com.myassistant.agent.OpenAiClient
 import com.myassistant.agent.SkillCatalog
 import com.myassistant.agent.Tools
 import com.myassistant.data.Provider
+import com.myassistant.data.Lang
 import com.myassistant.data.ReplyLanguage
 import com.myassistant.data.Settings
 import com.myassistant.device.Device
@@ -65,11 +66,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Status(val label: String) {
-    IDLE("Tap karke bolo"),
-    LISTENING("Sun raha hoon…"),
-    THINKING("Soch raha hoon…"),
-    SPEAKING("Bol raha hoon…"),
-    CONFIRMING("Haan ya nahi?")
+    IDLE("Tap to speak"),
+    LISTENING("Listening…"),
+    THINKING("Thinking…"),
+    SPEAKING("Speaking…"),
+    CONFIRMING("Yes or no?")
 }
 
 data class Entry(
@@ -101,10 +102,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val ui = UiController(app, phone, ActionCaps(app), confirmer)
     /** Memory, macros, reminders, calendar and phone toggles. The Skills screen reads and edits these too. */
     val device = Device(app, phone)
-    private val tools = Tools(phone, ContactActions(app), CallActions(app, phone), SmsActions(app), ui, device, confirmer)
+    private val tools = Tools(phone, ContactActions(app), CallActions(app, phone), SmsActions(app), ui, device, confirmer, com.myassistant.agent.Web(app))
     /** The colourful assistant screen. It lives in App so it also works before this screen exists. */
     val visual: AssistantVisual = app.visual
-    private val history = ChatHistory()
+    private val history = ChatHistory(File(application.filesDir, "history.json"))
     private val claudeClient = ClaudeClient()
     private val openAiClient = OpenAiClient()
     private val claudeLoop = AgentLoop(claudeClient, tools, history)
@@ -161,23 +162,23 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
                         .orEmpty()
                     if (!name.endsWith(".ppn", ignoreCase = true)) {
-                        Pair(false, "Ye .ppn file nahi hai.")
+                        Pair(false, "This is not a .ppn file.")
                     } else {
                         val temp = File(app.filesDir, "wake.ppn.tmp")
-                        val input = resolver.openInputStream(uri) ?: throw IllegalStateException("file khuli nahi")
+                        val input = resolver.openInputStream(uri) ?: throw IllegalStateException("could not open the file")
                         input.use { source -> temp.outputStream().use { out -> source.copyTo(out) } }
                         if (temp.length() == 0L || temp.length() > 1_000_000L) {
                             temp.delete()
-                            Pair(false, "File ka size galat hai.")
+                            Pair(false, "Invalid file size.")
                         } else {
                             val dest = WakeService.keywordFile(app)
                             dest.delete()
                             temp.renameTo(dest)
-                            Pair(true, "Wake word file save ho gayi: $name. Save dabao.")
+                            Pair(true, "Wake word file saved: $name. Tap Save.")
                         }
                     }
                 } catch (e: Exception) {
-                    Pair(false, "File nahi padh paaye: ${e.message}")
+                    Pair(false, "Could not read the file: ${e.message}")
                 }
             }
             done(result.first, result.second)
@@ -190,24 +191,23 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Sends one tiny request to check the key and the model name. It does not test tool calling. */
     fun testProvider(provider: Provider, key: String, model: String) {
-        testResults.update { it + (provider.name to "Test ho raha hai...") }
+        testResults.update { it + (provider.name to "Testing...") }
         viewModelScope.launch {
             val result = try {
                 if (key.isBlank() && !settings.value.serverMode) {
-                    "Pehle key daalo."
+                    "Enter a key first."
                 } else {
                     val body = JSONObject()
                         .put("model", model.trim().ifEmpty { provider.defaultModel })
                         .put("max_tokens", 16)
                         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Say OK")))
-                    if (provider == Provider.CLAUDE) claudeClient.send(key.trim(), body)
-                    else openAiClient.send(provider.baseUrl!!, key.trim(), body)
-                    "OK, key aur model chal rahe hain."
+                    openAiClient.send(provider.baseUrl!!, key.trim(), body)
+                    "OK, key and model work."
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                e.message ?: "Fail ho gaya."
+                e.message ?: "Failed."
             }
             testResults.update { it + (provider.name to result) }
         }
@@ -219,7 +219,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun testVoice(voice: String, rate: Float, pitch: Float) {
         speaker.stop()
         speaker.configure(voice, rate, pitch)
-        speaker.speak("नमस्ते, मैं आपका असिस्टेंट हूँ।")
+        speaker.speak("Hello, I am your assistant.")
     }
 
     fun save(settings: Settings) {
@@ -271,7 +271,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             val actions = mutableListOf<String>()
             try {
                 val current = app.settings.settings.first()
-                if (!current.enabled) return@launch say("", "Assistant band hai. Settings mein on karo.", actions)
+                if (!current.enabled) return@launch say("", "Mevora is off. Turn it on in Settings.", actions)
                 var followUps = 0
                 while (true) {
                     if (typed == null) {
@@ -283,8 +283,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                             speech.listen(
                                 current.speechLocale,
                                 onPartial = { text ->
-                                    state.update { it.copy(partial = text) }
-                                    visual.setText(text)
+                                    state.update { it.copy(partial = Lang.roman(text)) }
+                                    visual.setText(Lang.roman(text))
                                 },
                                 onLevel = { visual.setLevel(it) }
                             )
@@ -294,20 +294,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                     actions.clear()
+                    Lang.detect(command, current.replyLanguage)
                     tools.callStarted = false
                     ui.newCommand(current)
                     tools.disabled = SkillCatalog.disabledTools(current.disabledSkills)
-                    state.update { it.copy(status = Status.THINKING, partial = command) }
+                    state.update { it.copy(status = Status.THINKING, partial = Lang.roman(command)) }
                     visual.setLevel(0f)
                     visual.setState(VisualState.THINKING)
-                    visual.setText(command)
-                    visual.setStatusLine("Soch raha hoon…")
+                    visual.setText(Lang.roman(command))
+                    visual.setStatusLine("Thinking…")
                     // A macro is matched on the exact phrase and then run by the AI with the usual confirmations.
                     val macro = if ("macros" in current.disabledSkills) null
                     else withContext(Dispatchers.IO) { device.memory.macroFor(command) }
                     val reply = if (macro != null) {
                         if (agent.usable(current).isEmpty()) {
-                            "Macro chalane ke liye Settings mein AI key daalo."
+                            "Add an API key in Settings to run macros."
                         } else {
                             agent.run(
                                 "Run my macro '${macro.trigger}'. Do these steps in order: ${macro.steps}",
@@ -316,7 +317,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     } else fastPath.tryHandle(command) { actions.add(it) }
                         ?: if (agent.usable(current).isEmpty()) {
-                            "Ye command samajh nahi aaya. Har tarah ke command ke liye Settings mein AI key daalo."
+                            "I did not understand. Add an API key in Settings."
                         } else {
                             agent.run(command, current, ui.foregroundApp()) { actions.add(it) }
                         }
@@ -333,7 +334,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 throw e
             } catch (e: Exception) {
                 visual.flashError()
-                say(command, e.message ?: "Kuch galat ho gaya.", actions)
+                say(command, e.message ?: "Something went wrong.", actions)
             }
             state.update { it.copy(status = Status.IDLE, partial = "") }
         }
@@ -359,13 +360,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private fun record(command: String, reply: String, actions: List<String>) {
         if (command.isNotBlank() || actions.isNotEmpty()) {
             val copy = actions.toList()
-            viewModelScope.launch(Dispatchers.IO) { runCatching { app.actionLog.add(command, copy, reply) } }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { app.actionLog.add(Lang.roman(command), copy, Lang.roman(reply)) } }
         }
         state.update {
             it.copy(
                 status = Status.IDLE,
                 partial = "",
-                entries = (listOf(Entry(command, reply, actions.toList())) + it.entries).take(30)
+                entries = (listOf(Entry(Lang.roman(command), Lang.roman(reply), actions.toList())) + it.entries).take(30)
             )
         }
     }
@@ -374,7 +375,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         record(command, reply, actions)
         state.update { it.copy(status = Status.SPEAKING) }
         visual.setState(VisualState.SPEAKING)
-        visual.setText(reply)
+        visual.setText(Lang.roman(reply))
         visual.setStatusLine("")
         coroutineScope {
             // The glow follows the audio that is playing; the phone's own voice cannot be measured, so it moves gently.
@@ -406,11 +407,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
      */
     private suspend fun confirm(hindi: String, english: String): Boolean = coroutineScope {
         val current = app.settings.settings.first()
-        val question = if (current.replyLanguage == ReplyLanguage.ENGLISH) english else hindi
+        val question = Lang.pick(hindi, english)
         val result = CompletableDeferred<Boolean>()
         answer = result
-        state.update { it.copy(status = Status.CONFIRMING, question = question, partial = "") }
-        visual.showQuestion(question, { answer(true) }, { answer(false) })
+        state.update { it.copy(status = Status.CONFIRMING, question = Lang.roman(question), partial = "") }
+        visual.showQuestion(Lang.roman(question), { answer(true) }, { answer(false) })
         val speaking = launch { voice.speakAndWait(question) }
         // A tap on Haan or Nahi while the question is still being read out stops the reading at once.
         val watcher = launch {
@@ -427,7 +428,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 try {
                     val heard = speech.listen(
                         current.speechLocale,
-                        onPartial = { text -> state.update { it.copy(partial = text) } },
+                        onPartial = { text -> state.update { it.copy(partial = Lang.roman(text)) } },
                         onLevel = { visual.setLevel(it) }
                     )
                     when (Confirmation.parse(heard)) {

@@ -93,7 +93,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
     fun startRecording(line: Int) {
         if (job?.isActive == true || line !in StudioScript.lines.indices) return
         if (!settings.value.voiceConsent) {
-            return say("Pehle upar wala consent box tick karo.")
+            return say("Tick the consent box above first.")
         }
         if (!app.hasPermission(Manifest.permission.RECORD_AUDIO)) {
             state.update { it.copy(needsMicPermission = true) }
@@ -103,7 +103,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
         app.requestStop()
         stopPlayback()
         if (samples.clips().filterKeys { it != line }.values.sum() >= MAX_TOTAL_SECONDS) {
-            return say("3 minute poore ho gaye. Naya clip rakhne ke liye koi purana clip delete karo.")
+            return say("3 minutes are full. Delete a clip to add a new one.")
         }
         state.update { it.copy(recordingLine = line, level = 0f, clipping = false, elapsedMs = 0, message = null, needsMicPermission = false) }
         val began = System.currentTimeMillis()
@@ -115,16 +115,16 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
                 val quality = VoiceRecorder.analyze(pcm)
                 // A clip with no usable sound is not worth keeping.
                 if (pcm.size / 2f / VoiceRecorder.SAMPLE_RATE < 1.5f) {
-                    say("Clip bahut chhota tha, save nahi hua. Poori line bolo.")
+                    say("Clip too short, not saved. Say the whole line.")
                 } else {
                     withContext(Dispatchers.IO) { samples.save(line, pcm) }
                     warningsByLine[line] = quality.warnings
-                    if (quality.warnings.isNotEmpty()) say("Clip save hua, par dhyaan do: " + quality.warnings.joinToString(" "))
+                    if (quality.warnings.isNotEmpty()) say("Clip saved, but note: " + quality.warnings.joinToString(" "))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Recording fail ho gayi.")
+                say(e.message ?: "Recording failed.")
             } finally {
                 state.update { it.copy(recordingLine = null, level = 0f, clipping = false) }
                 refresh()
@@ -165,7 +165,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Clip chal nahi paya.")
+                say(e.message ?: "Could not play the clip.")
             } finally {
                 player.release()
                 playback = null
@@ -196,15 +196,15 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
                 val pcm = recorder.record(2_000) { _, _ -> }
                 val db = VoiceRecorder.averageDb(pcm)
                 val note = when {
-                    db > -45f -> "Kamra shor wala hai (${db.toInt()} dB). Kisi shaant kamre mein jao, pankha/TV band karo."
-                    db > -55f -> "Thoda shor hai (${db.toInt()} dB). Chalega, par shaant jagah behtar hai."
-                    else -> "Kamra shaant hai (${db.toInt()} dB). Record kar sakte ho."
+                    db > -45f -> "The room is noisy (${db.toInt()} dB). Move somewhere quiet and turn off fans or TV."
+                    db > -55f -> "Some noise (${db.toInt()} dB). Usable, but a quieter place is better."
+                    else -> "The room is quiet (${db.toInt()} dB). You can record."
                 }
                 state.update { it.copy(roomNote = note) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Room check fail ho gaya.")
+                say(e.message ?: "Room check failed.")
             } finally {
                 state.update { it.copy(busy = null) }
             }
@@ -220,12 +220,12 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
         val files = samples.files()
         val total = state.value.totalSeconds
         when {
-            !s.voiceConsent -> return say("Pehle consent box tick karo.")
-            key.isBlank() -> return say("Pehle ElevenLabs API key daalo.")
-            total < MIN_TOTAL_SECONDS -> return say("Kam se kam ${MIN_TOTAL_SECONDS.toInt()} second record karo. Abhi ${total.toInt()} second hai.")
+            !s.voiceConsent -> return say("Tick the consent box first.")
+            key.isBlank() -> return say("Enter your ElevenLabs API key first.")
+            total < MIN_TOTAL_SECONDS -> return say("Record at least ${MIN_TOTAL_SECONDS.toInt()} seconds. You have ${total.toInt()}.")
         }
         val oldId = s.cloneVoiceId
-        state.update { it.copy(busy = "Samples upload ho rahe hain, 1-2 minute lag sakte hain...", message = null) }
+        state.update { it.copy(busy = "Uploading samples, this may take 1-2 minutes...", message = null) }
         job = viewModelScope.launch {
             try {
                 val created = app.voiceProvider.createVoice(key, "My Assistant - owner voice", files)
@@ -235,11 +235,11 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
                 if (oldId.isNotBlank() && oldId != created.voiceId) {
                     runCatching { app.voiceProvider.deleteVoice(key, oldId) }
                 }
-                say("Awaaz ban gayi. Neeche 'Sunke dekho' dabao." + (created.note?.let { " $it" } ?: ""))
+                say("Voice created. Tap the listen button below." + (created.note?.let { " $it" } ?: ""))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Voice nahi ban payi.")
+                say(e.message ?: "Could not create the voice.")
             } finally {
                 state.update { it.copy(busy = null) }
                 refresh()
@@ -253,8 +253,8 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
         val s = settings.value
         val key = app.settings.voiceKeyFor(s)
         when {
-            s.cloneVoiceId.isBlank() -> return say("Abhi koi clone awaaz nahi hai.")
-            key.isBlank() -> return say("ElevenLabs API key daalo.")
+            s.cloneVoiceId.isBlank() -> return say("No cloned voice yet.")
+            key.isBlank() -> return say("Enter your ElevenLabs API key.")
             text.isBlank() -> return
         }
         app.requestStop()
@@ -265,7 +265,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Awaaz nahi chali.")
+                say(e.message ?: "Could not play the voice.")
             } finally {
                 state.update { it.copy(busy = null) }
                 refresh()
@@ -288,9 +288,9 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
         stopPlayback()
         val s = settings.value
         val key = app.settings.voiceKeyFor(s)
-        state.update { it.copy(busy = "Delete ho raha hai...", message = null) }
+        state.update { it.copy(busy = "Deleting...", message = null) }
         job = viewModelScope.launch {
-            var remote = "Phone se samples aur cache delete ho gaye."
+            var remote = "Samples and cache deleted from the phone."
             try {
                 withContext(Dispatchers.IO) {
                     samples.deleteAll()
@@ -300,16 +300,16 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
                 var cleared = s.cloneVoiceId.isBlank()
                 if (!cleared) {
                     if (key.isBlank()) {
-                        remote += " ElevenLabs wali voice abhi baaki hai: API key daalkar ye button dobara dabao."
+                        remote += " The ElevenLabs voice remains: enter the API key and tap this button again."
                     } else {
                         try {
                             app.voiceProvider.deleteVoice(key, s.cloneVoiceId)
                             cleared = true
-                            remote += " ElevenLabs se voice bhi delete ho gayi."
+                            remote += " The voice was also deleted from ElevenLabs."
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            remote += " ElevenLabs se voice delete nahi hui (${e.message}). Net check karke dobara dabao, ya elevenlabs.io par Voices se hata do."
+                            remote += " Could not delete the ElevenLabs voice (${e.message}). Check internet and retry, or remove it at elevenlabs.io."
                         }
                     }
                 }
@@ -324,7 +324,7 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                say(e.message ?: "Delete mein dikkat aayi.")
+                say(e.message ?: "There was a problem deleting.")
             } finally {
                 state.update { it.copy(busy = null) }
                 refresh()
@@ -349,6 +349,6 @@ class VoiceStudioViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private companion object {
-        const val PREVIEW_BUSY = "Awaaz ban rahi hai..."
+        const val PREVIEW_BUSY = "Creating voice..."
     }
 }

@@ -1,5 +1,6 @@
 package com.myassistant.visual
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -9,6 +10,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import com.myassistant.App
 import com.myassistant.control.AssistantAccessibilityService
 
@@ -28,6 +30,9 @@ class OverlayHost(private val app: App) {
     private var glow: GlowView? = null
     private var card: CardView? = null
     private var cardParams: WindowManager.LayoutParams? = null
+    private var glowLp: WindowManager.LayoutParams? = null
+    private var blurNow = 0
+    private var blurAnimator: ValueAnimator? = null
     private val detachLater = Runnable { detach() }
 
     /** Decides whether the overlay should be on screen right now. Main thread. */
@@ -41,7 +46,10 @@ class OverlayHost(private val app: App) {
         handler.removeCallbacks(detachLater)
         if (visual.isActive()) {
             if (glow == null) attach()
+            // Frosted glass behind everything, except while the assistant is working in another app and you need to see it.
+            updateBlur(if (visual.stopChip) 0 else GlassBlur.radiusPx(app.resources.displayMetrics.density))
         } else if (glow != null) {
+            updateBlur(0)
             // Let the fade-out finish before the windows go.
             handler.postDelayed(detachLater, 550)
         }
@@ -64,8 +72,9 @@ class OverlayHost(private val app: App) {
         val g = GlowView(context, app.visual)
         val c = CardView(context, app.visual)
         val cp = cardParams(context, type)
+        val gp = glowParams(type)
         try {
-            wm.addView(g, glowParams(type))
+            wm.addView(g, gp)
             wm.addView(c, cp)
         } catch (e: Exception) {
             runCatching { wm.removeViewImmediate(g) }
@@ -79,9 +88,37 @@ class OverlayHost(private val app: App) {
         glow = g
         card = c
         cardParams = cp
+        glowLp = gp
+        blurNow = 0
+    }
+
+    /** Animates the blur behind the full-screen glow window (Android 12+ only, and only if the phone allows blurs). */
+    private fun updateBlur(target: Int) {
+        if (!GlassBlur.supported(app)) return
+        val wm = windowManager ?: return
+        val view = glow ?: return
+        val params = glowLp ?: return
+        if (blurAnimator?.isRunning == true && blurAnimator?.animatedValue == target) return
+        if (blurNow == target) return
+        blurAnimator?.cancel()
+        blurAnimator = ValueAnimator.ofInt(blurNow, target).apply {
+            duration = 340
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                val value = it.animatedValue as Int
+                blurNow = value
+                if (Build.VERSION.SDK_INT >= 31) {
+                    params.blurBehindRadius = value
+                    runCatching { wm.updateViewLayout(view, params) }
+                }
+            }
+            start()
+        }
     }
 
     fun detach() {
+        blurAnimator?.cancel()
+        blurAnimator = null
         handler.removeCallbacks(detachLater)
         val wm = windowManager
         glow?.let { v -> runCatching { wm?.removeViewImmediate(v) } }
@@ -89,6 +126,8 @@ class OverlayHost(private val app: App) {
         glow = null
         card = null
         cardParams = null
+        glowLp = null
+        blurNow = 0
         windowManager = null
     }
 
@@ -98,9 +137,11 @@ class OverlayHost(private val app: App) {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             @Suppress("DEPRECATION") WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        @Suppress("DEPRECATION")
+        val blurFlag = if (Build.VERSION.SDK_INT >= 31) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            type, flags, PixelFormat.TRANSLUCENT
+            type, flags or blurFlag, PixelFormat.TRANSLUCENT
         ).apply {
             if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -119,7 +160,7 @@ class OverlayHost(private val app: App) {
             type, flags, PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = SystemInsets.read(context).bottom + (132 * density).toInt()
+            y = SystemInsets.read(context).bottom + (18 * density).toInt()
             title = "AssistantCard"
         }
     }
@@ -130,7 +171,7 @@ class OverlayHost(private val app: App) {
         val p = cardParams ?: return
         val wm = windowManager ?: return
         val ins = SystemInsets.read(context)
-        p.y = ins.bottom + (132 * context.resources.displayMetrics.density).toInt()
+        p.y = ins.bottom + (18 * context.resources.displayMetrics.density).toInt()
         c.setSideInsets(ins.left, ins.right)
         runCatching { wm.updateViewLayout(c, p) }
     }

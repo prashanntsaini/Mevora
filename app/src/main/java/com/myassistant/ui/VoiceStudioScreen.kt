@@ -54,7 +54,7 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var key by remember { mutableStateOf(vm.voiceKey()) }
-    var previewText by rememberSaveable { mutableStateOf("नमस्ते, ये मेरी अपनी आवाज़ की कॉपी है. Hello, this is my cloned voice.") }
+    var previewText by rememberSaveable { mutableStateOf("Hello, this is my cloned voice.") }
     var confirmDelete by remember { mutableStateOf(false) }
 
     // A recording must never carry on once the screen is not visible.
@@ -67,14 +67,14 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
             title = { Text("Sab delete karein?") },
             text = {
                 Text(
-                    "Aapki saari recordings, saved audio cache aur ElevenLabs par bani clone awaaz delete ho jayegi. " +
-                        "Ye wapas nahi aayega. Naya clone banane ke liye dobara record karna hoga."
+                    "All your recordings, saved audio and the ElevenLabs cloned voice will be deleted. " +
+                        "This cannot be undone. You will have to record again for a new clone."
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; vm.deleteEverything() }) { Text("Haan, delete karo") }
+                TextButton(onClick = { confirmDelete = false; vm.deleteEverything() }) { Text("Yes, delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Nahi") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("No") } }
         )
     }
 
@@ -93,8 +93,8 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Yahan aap apni awaaz record karte ho, aur assistant har jawab aapki hi awaaz ki copy mein bolta hai. " +
-                    "Net na ho ya service fail ho to phone ki normal awaaz chalti hai.",
+                "Record your voice here and the assistant will speak every reply in a copy of it. " +
+                    "Without internet or if the service fails, the phone's normal voice is used.",
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -110,20 +110,20 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                     Text(busy, Modifier.weight(1f))
-                    if (busy.startsWith("Awaaz")) TextButton(onClick = vm::stopPlayback) { Text("Ruko") }
+                    if (busy.startsWith("Voice")) TextButton(onClick = vm::stopPlayback) { Text("Ruko") }
                 }
             }
 
             // ---- Provider key
             Text("1. ElevenLabs key", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Key elevenlabs.io par Profile > API keys se milti hai. Instant Voice Cloning aam taur par paid plan maangta hai; " +
-                    "free plan par ye fail ho sakta hai, tab app seedha ElevenLabs ka error dikhata hai.",
+                "Get the key from elevenlabs.io under Profile > API keys. Instant Voice Cloning usually needs a paid plan; " +
+                    "it may fail on the free plan, and the app will show the ElevenLabs error.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (settings.serverMode) {
                 Text(
-                    "Server mode on hai: ElevenLabs key aapke Render server par hai (ELEVENLABS_API_KEY). Yahan key daalne ki zaroorat nahi.",
+                    "Server mode is on: the ElevenLabs key is on your Render server (ELEVENLABS_API_KEY). No key is needed here.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             } else OutlinedTextField(
@@ -143,32 +143,32 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                     onCheckedChange = { checked -> vm.update { it.copy(voiceConsent = checked) } }
                 )
                 Text(
-                    "Main confirm karta hoon ki ye meri apni awaaz hai aur main ise khud is app ke andar record kar raha hoon. " +
-                        "Meri recordings ElevenLabs ko bheji jayengi taaki meri awaaz ki copy ban sake. " +
-                        "Main kisi aur ki awaaz clone nahi karunga. (I confirm this is my own voice, recorded by me inside this app.)",
+                    "I confirm this is my own voice and I am recording it myself in this app. " +
+                        "My recordings will be sent to ElevenLabs to create a copy of my voice. " +
+                        "I will not clone anyone else's voice.",
                     Modifier.padding(top = 12.dp),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
 
             // ---- Recording
-            Text("3. Record karo", style = MaterialTheme.typography.titleMedium)
+            Text("3. Record", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Shaant kamra chuno, phone muh se 15-20 cm door rakho, aur har line aaram se, apni normal awaaz mein padho. " +
-                    "Kam se kam 1 minute chahiye, 2-3 minute behtar hai. Har line ke baad Record dobara dabane se wo line badal jaati hai.",
+                "Choose a quiet room, hold the phone 15-20 cm from your mouth, and read each line calmly in your normal voice. " +
+                    "At least 1 minute is needed, 2-3 is better. Recording a line again replaces it.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (state.needsMicPermission) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Microphone ki permission chahiye.")
-                        Button(onClick = onPermissions) { Text("Permissions kholo") }
+                        Text("Microphone permission is needed.")
+                        Button(onClick = onPermissions) { Text("Open permissions") }
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::roomCheck, enabled = state.busy == null && state.recordingLine == null) {
-                    Text("Kamre ka shor check karo")
+                    Text("Check room noise")
                 }
             }
             state.roomNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -183,8 +183,8 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                         if (isRecording) {
                             LinearProgressIndicator(progress = { state.level }, modifier = Modifier.fillMaxWidth())
                             Text(
-                                "Record ho raha hai: ${"%.1f".format(state.elapsedMs / 1000f)} s" +
-                                    if (state.clipping) "  -  BAHUT TEZ, mic se door bolo" else "",
+                                "Recording: ${"%.1f".format(state.elapsedMs / 1000f)} s" +
+                                    if (state.clipping) "   -  TOO LOUD, move away from the mic" else "",
                                 color = if (state.clipping) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -201,7 +201,7 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                                 Button(
                                     onClick = { vm.startRecording(index) },
                                     enabled = state.recordingLine == null && state.busy == null
-                                ) { Text(if (clip == null) "Record" else "Dobara record") }
+                                ) { Text(if (clip == null) "Record" else "Record again") }
                             }
                             if (clip != null && !isRecording) {
                                 if (state.playingLine == index) {
@@ -219,40 +219,40 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
             val total = state.totalSeconds
             LinearProgressIndicator(progress = { (total / BEST_TOTAL_SECONDS).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             Text(
-                "Total ${total.toInt()} s. Kam se kam ${MIN_TOTAL_SECONDS.toInt()} s chahiye, " +
+                "Total ${total.toInt()} s. At least ${MIN_TOTAL_SECONDS.toInt()} s needed, " +
                     "${BEST_TOTAL_SECONDS.toInt()}-${MAX_TOTAL_SECONDS.toInt()} s sabse achha.",
                 style = MaterialTheme.typography.bodySmall
             )
 
             // ---- Create
-            Text("4. Awaaz banao", style = MaterialTheme.typography.titleMedium)
+            Text("4. Create voice", style = MaterialTheme.typography.titleMedium)
             Button(
                 onClick = vm::createVoice,
                 enabled = settings.voiceConsent && total >= MIN_TOTAL_SECONDS && state.busy == null && state.recordingLine == null,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (settings.cloneVoiceId.isBlank()) "Upload karke meri awaaz banao" else "Nayi awaaz banao (purani badal jayegi)") }
+            ) { Text(if (settings.cloneVoiceId.isBlank()) "Upload and create my voice" else "Create new voice (replaces the old one)") }
 
             // ---- The voice
             if (settings.cloneVoiceId.isNotBlank()) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Clone awaaz tayyar hai (id ...${settings.cloneVoiceId.takeLast(4)})", style = MaterialTheme.typography.titleSmall)
+                        Text("Cloned voice is ready (id ...${settings.cloneVoiceId.takeLast(4)})", style = MaterialTheme.typography.titleSmall)
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text("Jawab meri awaaz mein bolo", Modifier.weight(1f))
+                            Text("Reply in my voice", Modifier.weight(1f))
                             Switch(
                                 checked = settings.useClonedVoice,
                                 onCheckedChange = { on -> vm.update { it.copy(useClonedVoice = on) } }
                             )
                         }
                         var stability by remember(settings.voiceStability) { mutableFloatStateOf(settings.voiceStability) }
-                        Text("Stability: ${"%.2f".format(stability)}  (kam = zyada bhaav, zyada = ekdam seedhi awaaz)")
+                        Text("Stability: ${"%.2f".format(stability)}  (low = more expressive, high = flatter)")
                         Slider(
                             value = stability,
                             onValueChange = { stability = it },
                             onValueChangeFinished = { vm.update { it.copy(voiceStability = stability) } }
                         )
                         var similarity by remember(settings.voiceSimilarity) { mutableFloatStateOf(settings.voiceSimilarity) }
-                        Text("Similarity: ${"%.2f".format(similarity)}  (zyada = aapki awaaz ke aur kareeb)")
+                        Text("Similarity: ${"%.2f".format(similarity)}  (high = closer to your voice)")
                         Slider(
                             value = similarity,
                             onValueChange = { similarity = it },
@@ -261,14 +261,14 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
                         OutlinedTextField(
                             value = settings.voiceModel,
                             onValueChange = { text -> vm.update { it.copy(voiceModel = text) } },
-                            label = { Text("TTS model (Hindi ke liye multilingual wala)") },
+                            label = { Text("TTS model (use multilingual for Hindi)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = previewText,
                             onValueChange = { previewText = it },
-                            label = { Text("Sunne ke liye text") },
+                            label = { Text("Text to hear") },
                             modifier = Modifier.fillMaxWidth()
                         )
                         Button(
@@ -280,19 +280,19 @@ fun VoiceStudioScreen(vm: VoiceStudioViewModel, onBack: () -> Unit, onPermission
             }
 
             // ---- Cache and delete
-            Text("Saved awaaz (cache): ${"%.1f".format(state.cacheBytes / 1048576f)} MB", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = vm::clearCache) { Text("Cache saaf karo") }
+            Text("Saved audio (cache): ${"%.1f".format(state.cacheBytes / 1048576f)} MB", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = vm::clearCache) { Text("Clear cache") }
             Button(
                 onClick = { confirmDelete = true },
                 enabled = state.busy == null && state.recordingLine == null,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Meri awaaz aur saari recordings delete karo") }
+            ) { Text("Delete my voice and all recordings") }
 
             Text(
-                "Privacy: recordings phone ke private storage mein rehti hain aur sirf 'Awaaz banao' dabane par ElevenLabs ko jaati hain. " +
-                    "Har jawab ka text bhi bolne ke liye ElevenLabs ko jaata hai. Saved awaaz ka cache sirf aapke phone par hai. " +
-                    "ElevenLabs apni policy ke hisaab se data rakh sakta hai, isliye unki privacy policy padh lo.",
+                "Privacy: recordings stay in private phone storage and go to ElevenLabs only when you tap 'Create voice'. " +
+                    "Reply text is also sent to ElevenLabs to be spoken. The saved audio cache stays on your phone. " +
+                    "ElevenLabs may keep data under its policy, so read their privacy policy.",
                 style = MaterialTheme.typography.bodySmall
             )
         }

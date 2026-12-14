@@ -76,7 +76,7 @@ class PcmPlayer(private val sampleRate: Int) {
         preBuffer.reset()
         val t = synchronized(lock) {
             if (released || aborted) return
-            val created = ensureTrack() ?: throw VoiceException("Audio output shuru nahi ho paya.")
+            val created = ensureTrack() ?: throw VoiceException("Audio output could not start.")
             created.play()
             playing = true
             created

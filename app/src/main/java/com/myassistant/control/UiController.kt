@@ -96,7 +96,7 @@ class UiController(
         val packageName = root.packageName?.toString().orEmpty()
         nodes = emptyList()
         blocked(packageName)?.let { return ActionResult(false, it) }
-        service?.showOverlay("Assistant phone chala raha hai: ${label(packageName)}")
+        service?.showOverlay("Mevora is using the phone: ${label(packageName)}")
         val useful = visibleNodes(root).filter {
             !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank() || it.isClickable || it.isEditable || it.isScrollable
         }.take(MAX_NODES)
@@ -172,7 +172,7 @@ class UiController(
         if (!confirmer.confirm(hindi, english)) {
             return ActionResult(false, "The owner did not confirm. Do not retry.")
         }
-        service?.showOverlay("Assistant phone chala raha hai: ${label(packageName)}")
+        service?.showOverlay("Mevora is using the phone: ${label(packageName)}")
         // Tapping our banner can briefly make it the active window.
         delay(600)
         return null
@@ -207,7 +207,7 @@ class UiController(
         if (risk == UiPolicy.Risk.NONE && packageName in UiPolicy.socialApps && labels.isEmpty() && viewId.isEmpty()) {
             risk = UiPolicy.Risk.OTHER
         }
-        val name = labels.firstOrNull()?.take(60) ?: viewId.ifEmpty { "bina naam wala button" }
+        val name = labels.firstOrNull()?.take(60) ?: viewId.ifEmpty { "unnamed button" }
         val typed = typedText()
         val extra = if (risk == UiPolicy.Risk.SEND && typed.isNotEmpty()) " Message: $typed" else ""
         val installing = packageName == PLAY_STORE && installTarget != null
@@ -216,11 +216,11 @@ class UiController(
             return ActionResult(false, "This button shows a price, so it would buy something. The assistant never buys. " +
                 "Do not tap it; tell the owner the app is paid.")
         }
-        val wantedHindi = if (installing) " Aapne maanga: $installTarget. Screen par naam check karo." else ""
+        val wantedHindi = if (installing) " आपने माँगा: $installTarget। स्क्रीन पर नाम देख लो।" else ""
         val wantedEnglish = if (installing) " You asked for: $installTarget. Check the name on screen." else ""
         gate(
             packageName, risk,
-            "${label(packageName)} mein '$name' dabaun?$extra$wantedHindi",
+            "${label(packageName)} में '$name' दबाऊँ?$extra$wantedHindi",
             "Tap '$name' in ${label(packageName)}?$extra$wantedEnglish"
         )?.let { return it }
         humanDelay(packageName)
@@ -279,7 +279,7 @@ class UiController(
             else -> UiPolicy.Risk.OTHER
         }
         val typed = node.text?.toString().orEmpty()
-        gate(packageName, risk, "${label(packageName)} mein ye bhejun: $typed", "Submit in ${label(packageName)}: $typed")
+        gate(packageName, risk, "${label(packageName)} में यह भेजूँ: $typed", "Submit in ${label(packageName)}: $typed")
             ?.let { return it }
         humanDelay(packageName)
         val (again, changed) = target(index)
@@ -398,7 +398,7 @@ class UiController(
         }
         val opened = openInApp(url, packageName)
         if (!opened.ok) return opened
-        service?.showOverlay("Assistant phone chala raha hai: $app chat khol raha hoon")
+        service?.showOverlay("Mevora is using the phone: opening $app chat")
         val box = waitFor(packageName) { it.isEditable && !it.isPassword }
             ?: return ActionResult(false, "No message box appeared. Use read_screen to see what is there.")
         humanDelay(packageName)
@@ -406,7 +406,7 @@ class UiController(
         val who = if (app == "whatsapp") phone.contactName(to) ?: to else to
         gate(
             packageName, UiPolicy.Risk.SEND,
-            "Screen par chat check karo. $who ko $app par bhej doon: $text",
+            "स्क्रीन पर चैट देख लो। $who को $app पर भेज दूँ: $text",
             "Check the chat on screen. Send to $who on $app: $text"
         )?.let { return it }
         humanDelay(packageName)

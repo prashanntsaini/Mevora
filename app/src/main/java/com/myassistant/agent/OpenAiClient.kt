@@ -20,7 +20,7 @@ import kotlin.coroutines.resumeWithException
 class OpenAiClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
         .build()
 
     /** Asked for on every request. Non-null means server mode: the server adds the real key and swaps keys when one is used up. */
@@ -33,7 +33,7 @@ class OpenAiClient {
         if (route != null) {
             val provider = Provider.entries.firstOrNull { it.baseUrl == baseUrl }
             if (provider == null || !route.baseUrl.startsWith("https://")) {
-                cont.resumeWithException(ApiException(0, "Server URL https:// se shuru hona chahiye."))
+                cont.resumeWithException(ApiException(0, "The server URL must start with https://."))
                 return@suspendCancellableCoroutine
             }
             builder.url(route.baseUrl.trimEnd('/') + "/openai/" + provider.name.lowercase() + "/chat/completions")
