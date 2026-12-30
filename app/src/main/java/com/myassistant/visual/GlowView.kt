@@ -284,6 +284,8 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
 
     /** A soft dark veil under the glow, so the colours pop and the screen feels like frosted glass. */
     private fun drawScrim(canvas: Canvas, w: Float, h: Float, vis: Float) {
+        // The border style leaves the screen clear.
+        if (visual.style == GlowStyle.EDGE_GLOW) return
         val a = (vis * (0.55f + 0.45f * visual.intensity)).coerceIn(0f, 1f)
         if (visual.style == GlowStyle.BOTTOM_GLOW) {
             val shader = scrimShader ?: return
@@ -410,7 +412,7 @@ class GlowView(context: Context, private val visual: AssistantVisual) : View(con
             }
         }
         val sweep = edgeSweep ?: return
-        val base = (5f + 9f * level) * density * pulse * (0.7f + 0.3f * visual.intensity)
+        val base = (3.5f + 4f * level) * density * pulse * (0.7f + 0.3f * visual.intensity)
         val corner = 44f * density
         localMatrix.setRotate(time * (40f + 110f * think), w / 2f, h / 2f)
         sweep.setLocalMatrix(localMatrix)
@@ -507,7 +509,7 @@ half4 main(float2 p) {
         float d = max(-sd, 0.0);
         float ang = atan(p.y - 0.5 * uSize.y, p.x - 0.5 * uSize.x);
         float wob = 1.0 + 0.22 * sin(ang * 3.0 + uTime * 2.0) + 0.12 * sin(ang * 5.0 - uTime * 1.4);
-        float width = (16.0 + 30.0 * uLevel) * uDensity * uGain * wob;
+        float width = (11.0 + 14.0 * uLevel) * uDensity * uGain * wob;
         float bloom = exp(-d / (width * 0.55));
         float body = exp(-d / (width * 0.22));
         core = exp(-d / (width * 0.07));

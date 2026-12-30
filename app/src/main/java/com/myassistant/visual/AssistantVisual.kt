@@ -37,6 +37,17 @@ class AssistantVisual {
     private var _statusLine = ""
     val statusLine: String get() = _statusLine
 
+    /** The last reply, kept as a card for a few seconds after the assistant has finished. */
+    var result: String? = null
+        private set
+    private val clearResult = Runnable { result = null; changed() }
+
+    fun dismissResult() = onMain {
+        handler.removeCallbacks(clearResult)
+        result = null
+        changed()
+    }
+
     var question: String? = null
         private set
 
@@ -80,7 +91,7 @@ class AssistantVisual {
     fun removeListener(listener: Listener) { listeners.remove(listener) }
 
     /** True while anything should be on screen. */
-    fun isActive(): Boolean = state != VisualState.IDLE || question != null || stopChip
+    fun isActive(): Boolean = state != VisualState.IDLE || question != null || stopChip || result != null
 
     private fun changed() {
         for (l in listeners) l.onVisualChanged()
@@ -94,6 +105,13 @@ class AssistantVisual {
 
     fun setState(newState: VisualState) = onMain {
         handler.removeCallbacks(errorEnd)
+        handler.removeCallbacks(clearResult)
+        if (newState != VisualState.IDLE) {
+            result = null
+        } else if (_state == VisualState.SPEAKING && _text.isNotBlank()) {
+            result = _text
+            handler.postDelayed(clearResult, 8_000)
+        }
         _state = newState
         if (newState == VisualState.ERROR) {
             errorCount++
@@ -127,6 +145,8 @@ class AssistantVisual {
 
     /** The existing Haan / Nahi question. The card turns into the question with two big buttons and STOP. */
     fun showQuestion(value: String, onYes: () -> Unit, onNo: () -> Unit) = onMain {
+        handler.removeCallbacks(clearResult)
+        result = null
         question = value
         yes = onYes
         no = onNo

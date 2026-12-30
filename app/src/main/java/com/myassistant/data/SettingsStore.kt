@@ -43,6 +43,7 @@ data class Settings(
     val providerOrder: List<String> = Provider.defaultOrder,
     val disabledProviders: Set<String> = emptySet(),
     val allowedApps: Set<String> = UiPolicy.defaultAllowed,
+    val controlAllApps: Boolean = true,
     val dmCap: Int = 20,
     val followCap: Int = 20,
     /** Name of an installed text-to-speech voice. Empty means the phone's default for the language. */
@@ -70,7 +71,7 @@ data class Settings(
     val proxyEnabled: Boolean = true,
     val proxyUrl: String = DEFAULT_SERVER_URL,
     /** Phase 7A "Look": the colourful assistant screen. */
-    val glowStyle: GlowStyle = GlowStyle.BOTTOM_GLOW,
+    val glowStyle: GlowStyle = GlowStyle.EDGE_GLOW,
     val glowIntensity: Float = 0.8f,
     /** Off means reduced motion: the glow still follows your voice but flows very slowly. */
     val visualAnimations: Boolean = true,
@@ -127,6 +128,7 @@ class SettingsStore(private val context: Context) {
         val providerOrder = stringPreferencesKey("provider_order")
         val disabledProviders = stringSetPreferencesKey("disabled_providers")
         val allowedApps = stringSetPreferencesKey("allowed_apps")
+        val controlAllApps = booleanPreferencesKey("control_all_apps")
         val dmCap = intPreferencesKey("dm_cap")
         val followCap = intPreferencesKey("follow_cap")
         val ttsVoice = stringPreferencesKey("tts_voice")
@@ -167,6 +169,7 @@ class SettingsStore(private val context: Context) {
             providerOrder = p[Keys.providerOrder]?.split(",")?.filter { it.isNotBlank() } ?: d.providerOrder,
             disabledProviders = p[Keys.disabledProviders] ?: d.disabledProviders,
             allowedApps = p[Keys.allowedApps] ?: d.allowedApps,
+            controlAllApps = p[Keys.controlAllApps] ?: d.controlAllApps,
             dmCap = p[Keys.dmCap] ?: d.dmCap,
             followCap = p[Keys.followCap] ?: d.followCap,
             ttsVoice = p[Keys.ttsVoice] ?: d.ttsVoice,
@@ -207,6 +210,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.providerOrder] = s.providerOrder.joinToString(",")
             p[Keys.disabledProviders] = s.disabledProviders
             p[Keys.allowedApps] = s.allowedApps
+            p[Keys.controlAllApps] = s.controlAllApps
             p[Keys.dmCap] = s.dmCap
             p[Keys.followCap] = s.followCap
             p[Keys.ttsVoice] = s.ttsVoice

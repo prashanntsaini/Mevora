@@ -54,6 +54,12 @@ object UiPolicy {
     fun isSecretField(hint: String, viewId: String) =
         secretHint.containsMatchIn(hint) || secretHint.containsMatchIn(words(viewId).joinToString(" "))
 
+    private val money = Regex("(?i)[₹$€£]|\\b(rs|inr|debit\\w*|credit\\w*|txn|transaction|payment|upi|bank|a/c|card|transfer)\\b|बैंक|भुगतान")
+
+    /** The code in a one-time-password message. Null for anything about money. */
+    fun otpIn(text: String): String? =
+        if (!secretHint.containsMatchIn(text) || money.containsMatchIn(text)) null else code.find(text)?.value
+
     /** Hides one-time codes before screen text leaves the phone. */
     fun redact(text: String): String =
         if (secretHint.containsMatchIn(text) || text.contains("verification code", ignoreCase = true))

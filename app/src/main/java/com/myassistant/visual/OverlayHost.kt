@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import com.myassistant.App
 import com.myassistant.control.AssistantAccessibilityService
+import com.myassistant.data.GlowStyle
 
 /**
  * Shows the glow and the card over ANY app while our app is not in front.
@@ -47,7 +48,8 @@ class OverlayHost(private val app: App) {
         if (visual.isActive()) {
             if (glow == null) attach()
             // Frosted glass behind everything, except while the assistant is working in another app and you need to see it.
-            updateBlur(if (visual.stopChip) 0 else GlassBlur.radiusPx(app.resources.displayMetrics.density))
+            // No frosted glass over other apps: only the edge glow, so the screen stays sharp.
+            updateBlur(0)
         } else if (glow != null) {
             updateBlur(0)
             // Let the fade-out finish before the windows go.
@@ -81,8 +83,12 @@ class OverlayHost(private val app: App) {
             runCatching { wm.removeViewImmediate(c) }
             return
         }
-        val ins = SystemInsets.read(context)
-        c.setSideInsets(ins.left, ins.right)
+        c.onDrag = { dx, dy ->
+            // Gravity is bottom/end, so both offsets grow in the opposite direction to the finger.
+            cp.x = (cp.x - dx.toInt()).coerceAtLeast(0)
+            cp.y = (cp.y - dy.toInt()).coerceAtLeast(0)
+            runCatching { wm.updateViewLayout(c, cp) }
+        }
         c.onConfigChanged = { relayout(context) }
         windowManager = wm
         glow = g
@@ -116,7 +122,37 @@ class OverlayHost(private val app: App) {
         }
     }
 
+    private var moveAnimator: ValueAnimator? = null
+
+    /** Floats the character to just above the thing being tapped, so it never covers it. */
+    fun moveNear(screenY: Int) {
+        handler.post {
+            val wm = windowManager ?: return@post
+            val view = card ?: return@post
+            val p = cardParams ?: return@post
+            val metrics = app.resources.displayMetrics
+            val height = metrics.heightPixels
+            val target = (height - screenY + (60 * metrics.density).toInt())
+                .coerceIn((80 * metrics.density).toInt(), (height * 0.75f).toInt())
+            // Small shifts look like shaking, so stay put.
+            if (kotlin.math.abs(target - p.y) < 40 * metrics.density) return@post
+            moveAnimator?.cancel()
+            moveAnimator = ValueAnimator.ofInt(p.y, target).apply {
+                duration = 340
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    if (card === view) {
+                        p.y = it.animatedValue as Int
+                        runCatching { wm.updateViewLayout(view, p) }
+                    }
+                }
+                start()
+            }
+        }
+    }
+
     fun detach() {
+        moveAnimator?.cancel()
         blurAnimator?.cancel()
         blurAnimator = null
         handler.removeCallbacks(detachLater)
@@ -156,11 +192,12 @@ class OverlayHost(private val app: App) {
             @Suppress("DEPRECATION") WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val density = context.resources.displayMetrics.density
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             type, flags, PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = SystemInsets.read(context).bottom + (18 * density).toInt()
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = SystemInsets.read(context).right + (6 * density).toInt()
+            y = (context.resources.displayMetrics.heightPixels * 0.55f).toInt()
             title = "AssistantCard"
         }
     }
@@ -171,8 +208,8 @@ class OverlayHost(private val app: App) {
         val p = cardParams ?: return
         val wm = windowManager ?: return
         val ins = SystemInsets.read(context)
-        p.y = ins.bottom + (18 * context.resources.displayMetrics.density).toInt()
-        c.setSideInsets(ins.left, ins.right)
+        p.x = ins.right + (6 * context.resources.displayMetrics.density).toInt()
+        p.y = (context.resources.displayMetrics.heightPixels * 0.55f).toInt()
         runCatching { wm.updateViewLayout(c, p) }
     }
 }

@@ -90,7 +90,8 @@ data class HomeState(
     val voiceNote: String? = null
 )
 
-private const val MAX_FOLLOW_UPS = 2
+private const val MAX_FOLLOW_UPS = 5
+private val END_WORDS = setOf("bye", "ok bye", "बाय", "bas", "bas karo", "stop", "band karo", "ruko", "that's all", "बस", "बस करो", "बंद करो", "रुको")
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
@@ -239,7 +240,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         app.stopHandler = stopper
-        tools.onToolStart = { name -> visual.setStatusLine(ToolStatus.line(name)) }
+        tools.onToolStart = { name -> visual.setStatusLine(tools.narration.ifEmpty { ToolStatus.line(name) }) }
         claudeClient.routeProvider = { app.serverRoute() }
         openAiClient.routeProvider = { app.serverRoute() }
         viewModelScope.launch {
@@ -273,12 +274,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 val current = app.settings.settings.first()
                 if (!current.enabled) return@launch say("", "Mevora is off. Turn it on in Settings.", actions)
                 var followUps = 0
+                var lastReply = ""
                 while (true) {
                     if (typed == null) {
                         state.update { it.copy(status = Status.LISTENING, partial = "") }
                         visual.setState(VisualState.LISTENING)
-                        visual.setText("")
-                        visual.setStatusLine("")
+                        // On a follow-up the last reply stays in the bubble until new words arrive.
+                        visual.setText(lastReply)
+                        visual.setStatusLine(if (followUps > 0) "Say the next thing, or 'bye'" else "")
                         command = try {
                             speech.listen(
                                 current.speechLocale,
@@ -290,7 +293,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                             )
                         } catch (e: SpeechException) {
                             // Silence after a follow-up question just ends the conversation.
-                            if (followUps > 0) break else throw e
+                            if (followUps > 0) {
+                                showResultCard(lastReply)
+                                break
+                            } else throw e
+                        }
+                        if (followUps > 0 && command.trim().trim('.', '!', '।').lowercase() in END_WORDS) {
+                            showResultCard(lastReply)
+                            break
                         }
                     }
                     actions.clear()
@@ -327,8 +337,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     AssistantAccessibilityService.instance?.hideOverlay()
                     say(command, reply, actions)
-                    // If the assistant asked something ("Kaunsa Rahul?"), listen for the answer.
-                    if (typed != null || !reply.trim().endsWith("?") || followUps++ >= MAX_FOLLOW_UPS) break
+                    // After a spoken command keep listening, until "bas", silence or the limit.
+                    if (typed != null || followUps++ >= MAX_FOLLOW_UPS) break
+                    lastReply = Lang.roman(reply)
+                    delay(300)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -339,6 +351,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             state.update { it.copy(status = Status.IDLE, partial = "") }
         }
         job?.invokeOnCompletion { cause -> if (cause == null) endTask() }
+    }
+
+    /** Brings the finished reply back as the card with "Open chat". */
+    private fun showResultCard(reply: String) {
+        visual.setState(VisualState.SPEAKING)
+        visual.setText(reply)
+        visual.setState(VisualState.IDLE)
     }
 
     private fun beginTask() {
@@ -403,7 +422,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     /**
      * The gate in front of calls and messages. It runs in the app, so the model cannot skip it.
-     * Accepts a spoken or tapped answer; silence for 30 seconds after the question means no.
+     * Accepts a spoken or tapped answer; silence for 90 seconds after the question means no.
      */
     private suspend fun confirm(hindi: String, english: String): Boolean = coroutineScope {
         val current = app.settings.settings.first()
@@ -443,7 +462,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
         try {
             speaking.join()
-            withTimeoutOrNull(30_000) { result.await() } ?: false
+            withTimeoutOrNull(90_000) { result.await() } ?: false
         } finally {
             watcher.cancel()
             speaking.cancel()

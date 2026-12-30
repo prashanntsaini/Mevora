@@ -22,6 +22,10 @@ class AssistantAccessibilityService : AccessibilityService() {
     var lastPackage: String = ""
         private set
 
+    /** Uptime of the last screen change, used to act as soon as a page is ready. */
+    @Volatile var lastChange = 0L
+        private set
+
     private val handler = Handler(Looper.getMainLooper())
     private var longPressed = false
     private var swallowingVolume = false
@@ -38,6 +42,7 @@ class AssistantAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val name = event.packageName?.toString() ?: return
+        if (name != packageName) lastChange = android.os.SystemClock.uptimeMillis()
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != packageName &&
             name != "com.android.systemui"
         ) {

@@ -19,17 +19,20 @@ class InAppVisualLayout(context: Context, visual: AssistantVisual) : FrameLayout
 
     init {
         addView(glow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // A safe default (above the navigation bar) until the real insets arrive.
         val params = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        ).apply { bottomMargin = (18 * density).toInt() + (24 * density).toInt() }
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END
+        ).apply { bottomMargin = (140 * density).toInt(); rightMargin = (6 * density).toInt() }
         addView(card, params)
+        card.onDrag = { dx, dy ->
+            card.translationX += dx
+            card.translationY += dy
+        }
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val p = card.layoutParams as FrameLayout.LayoutParams
-            p.bottomMargin = bars.bottom + (18 * density).toInt()
+            p.bottomMargin = bars.bottom + (140 * density).toInt()
+            p.rightMargin = bars.right + (6 * density).toInt()
             card.layoutParams = p
-            card.setSideInsets(bars.left, bars.right)
             insets
         }
     }

@@ -7,6 +7,10 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import com.myassistant.App
+import android.os.SystemClock
+import com.myassistant.device.NotificationStore
+import com.myassistant.device.SensitiveApps
 import android.view.accessibility.AccessibilityNodeInfo
 import com.myassistant.actions.ActionResult
 import com.myassistant.actions.PLAY_STORE
@@ -32,7 +36,12 @@ class UiController(
     private var settings = Settings()
     private var nodes = listOf<AccessibilityNodeInfo>()
     private var snapshotPackage = ""
-    private var socialActionDone = false
+    private var socialActions = 0
+    private val maxSocialActions = 5
+    private var filledOtp = ""
+
+    /** What Mevora says it is doing; shown in the bubble while it works. */
+    var statusText = ""
 
     /** True once screen content has been sent to the model in this command. */
     var screenWasRead = false
@@ -45,7 +54,9 @@ class UiController(
     fun newCommand(current: Settings) {
         settings = current
         nodes = emptyList()
-        socialActionDone = false
+        socialActions = 0
+        filledOtp = ""
+        statusText = ""
         screenWasRead = false
         installTarget = null
     }
@@ -75,6 +86,8 @@ class UiController(
         UiPolicy.neverAllowed(packageName, context.packageName) ->
             "Screen control is never allowed in ${label(packageName)}."
         packageName == PLAY_STORE && installTarget != null -> null
+        SensitiveApps.isSensitive(packageName) -> "Banking and payment apps are never controlled."
+        settings.controlAllApps -> null
         packageName !in settings.allowedApps ->
             "Screen control is not allowed in ${label(packageName)}. The owner can allow it in Settings."
         else -> null
@@ -96,7 +109,7 @@ class UiController(
         val packageName = root.packageName?.toString().orEmpty()
         nodes = emptyList()
         blocked(packageName)?.let { return ActionResult(false, it) }
-        service?.showOverlay("Mevora is using the phone: ${label(packageName)}")
+        service?.showOverlay(statusText.ifEmpty { "Mevora is using the phone: ${label(packageName)}" })
         val useful = visibleNodes(root).filter {
             !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank() || it.isClickable || it.isEditable || it.isScrollable
         }.take(MAX_NODES)
@@ -113,7 +126,9 @@ class UiController(
                 "password".takeIf { node.isPassword }
             )
             val item = JSONObject().put("i", index)
-            if (!node.isPassword) node.text?.let { item.put("text", UiPolicy.redact(it.toString()).take(120)) }
+            val typedCode = node.isEditable && filledOtp.isNotEmpty() &&
+                node.text?.toString()?.let { it.isNotEmpty() && it.all(Char::isDigit) && it in filledOtp } == true
+            if (!node.isPassword) node.text?.let { item.put("text", if (typedCode) "[hidden]" else UiPolicy.redact(it.toString()).replace(filledOtp.ifEmpty { "\u0000" }, "[hidden]").take(120)) }
             node.contentDescription?.let { item.put("desc", UiPolicy.redact(it.toString()).take(120)) }
             node.viewIdResourceName?.let { item.put("id", it.substringAfterLast('/')) }
             if (flags.isNotEmpty()) item.put("can", flags.joinToString(","))
@@ -132,6 +147,8 @@ class UiController(
             return null to ActionResult(false, "The screen changed. Call read_screen again.")
         }
         blocked(current)?.let { return null to ActionResult(false, it) }
+        val bounds = Rect().also { node.getBoundsInScreen(it) }
+        (context.applicationContext as App).overlayHost.moveNear(bounds.top)
         return node to null
     }
 
@@ -161,8 +178,8 @@ class UiController(
         if (risk == UiPolicy.Risk.NONE) return null
         val counted = packageName in UiPolicy.socialApps && (risk == UiPolicy.Risk.SEND || risk == UiPolicy.Risk.FOLLOW)
         if (counted) {
-            if (socialActionDone) {
-                return ActionResult(false, "Only one message or follow per command. Bulk actions are not allowed.")
+            if (socialActions >= maxSocialActions) {
+                return ActionResult(false, "At most $maxSocialActions messages or follows per command.")
             }
             val cap = if (risk == UiPolicy.Risk.SEND) settings.dmCap else settings.followCap
             if (caps.used(packageName, risk) >= cap) {
@@ -174,23 +191,32 @@ class UiController(
         }
         service?.showOverlay("Mevora is using the phone: ${label(packageName)}")
         // Tapping our banner can briefly make it the active window.
-        delay(600)
+        delay(250)
         return null
     }
 
     private fun record(packageName: String, risk: UiPolicy.Risk) {
         if (packageName in UiPolicy.socialApps && (risk == UiPolicy.Risk.SEND || risk == UiPolicy.Risk.FOLLOW)) {
-            socialActionDone = true
+            socialActions++
             caps.add(packageName, risk)
         }
     }
 
     private suspend fun humanDelay(packageName: String) {
-        if (packageName in UiPolicy.socialApps) delay(Random.nextLong(1500, 6000))
+        if (packageName in UiPolicy.socialApps) delay(Random.nextLong(250, 600))
+    }
+
+    /** Waits only until the screen stops changing, instead of a fixed pause. */
+    private suspend fun settle(maxMs: Long = 900) {
+        val start = SystemClock.uptimeMillis()
+        delay(150)
+        while (SystemClock.uptimeMillis() - start < maxMs &&
+            SystemClock.uptimeMillis() - (service?.lastChange ?: 0L) < 200
+        ) delay(50)
     }
 
     private suspend fun afterAction(done: String): ActionResult {
-        delay(900)
+        settle()
         val screen = readScreen()
         return ActionResult(true, "$done Screen now: ${screen.message}")
     }
@@ -265,6 +291,40 @@ class UiController(
         return if (setText(node, text)) afterAction("Typed.") else ActionResult(false, "Typing failed.")
     }
 
+    /** Types the newest SMS code on the phone itself, after the owner agrees. The model never sees it. */
+    suspend fun fillOtp(index: Int): ActionResult {
+        val (node, problem) = target(index)
+        if (node == null) return problem!!
+        if (!node.isEditable || node.isPassword) return ActionResult(false, "That is not an OTP box.")
+        var otp = NotificationStore.otp
+        for (i in 0 until 60) {
+            if (otp != null && System.currentTimeMillis() - otp.time < 180_000) break
+            delay(500)
+            otp = NotificationStore.otp
+        }
+        if (otp == null || System.currentTimeMillis() - otp.time >= 180_000) {
+            return ActionResult(false, "No new OTP seen. Use wait_for_owner.")
+        }
+        val app = label(snapshotPackage)
+        if (!confirmer.confirm(
+                "${otp.sender} से आया OTP $app में भर दूँ? पहले वेबसाइट का पता देख लो।",
+                "Fill the OTP from ${otp.sender} into $app? Check the site address first."
+            )
+        ) return ActionResult(false, "The owner did not confirm. Do not retry.")
+        delay(250)
+        val (again, changed) = target(index)
+        if (again == null) return changed!!
+        // Six separate one-digit boxes, or a single box.
+        val boxes = nodes.drop(index).filter { it.isEditable && it.maxTextLength == 1 }.take(otp.code.length)
+        filledOtp = otp.code
+        val ok = if (again.maxTextLength == 1 && boxes.size == otp.code.length) {
+            boxes.withIndex().all { (i, box) -> setText(box, otp.code[i].toString()) }
+        } else setText(again, otp.code)
+        if (!ok) return ActionResult(false, "Could not fill it. Use wait_for_owner.")
+        NotificationStore.otp = null
+        return ActionResult(true, "OTP filled. Read the screen and continue.")
+    }
+
     /** Presses the keyboard's enter or send key on a text box. */
     suspend fun pressEnter(index: Int): ActionResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ActionResult(false, "press_enter needs Android 11.")
@@ -322,20 +382,20 @@ class UiController(
     suspend fun global(action: Int, done: String): ActionResult {
         val s = service ?: return ActionResult(false, NOT_ENABLED)
         if (!s.performGlobalAction(action)) return ActionResult(false, "That did not work.")
-        delay(900)
+        settle()
         return ActionResult(true, done)
     }
 
     suspend fun waitForText(text: String, seconds: Int): ActionResult {
         if (service == null) return ActionResult(false, NOT_ENABLED)
-        repeat(seconds.coerceIn(1, 20) * 2) {
+        repeat(seconds.coerceIn(1, 20) * 5) {
             val root = root()
             val packageName = root?.packageName?.toString().orEmpty()
             if (root != null && blocked(packageName) == null && visibleNodes(root).any {
                     "${it.text ?: ""} ${it.contentDescription ?: ""}".contains(text, ignoreCase = true)
                 }
             ) return readScreen()
-            delay(500)
+            delay(200)
         }
         return ActionResult(false, "'$text' did not appear.")
     }
@@ -361,15 +421,16 @@ class UiController(
         blocked(packageName)?.let { return ActionResult(false, it) }
         val opened = openInApp(url, packageName)
         if (!opened.ok) return opened
-        delay(2500)
+        delay(500)
+        settle(2500)
         return if (service == null) ActionResult(true, "Opened the profile. $NOT_ENABLED") else readScreen()
     }
 
     private suspend fun waitFor(packageName: String, find: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
-        repeat(20) {
+        repeat(66) {
             val root = root()
             if (root?.packageName?.toString() == packageName) visibleNodes(root).firstOrNull(find)?.let { return it }
-            delay(500)
+            delay(150)
         }
         return null
     }
@@ -392,7 +453,7 @@ class UiController(
             else -> return ActionResult(false, "send_message supports whatsapp, telegram and instagram.")
         }
         blocked(packageName)?.let { return ActionResult(false, it) }
-        if (socialActionDone) return ActionResult(false, "Only one message or follow per command.")
+        if (socialActions >= maxSocialActions) return ActionResult(false, "Message limit for this command reached.")
         if (caps.used(packageName, UiPolicy.Risk.SEND) >= settings.dmCap) {
             return ActionResult(false, "Daily message limit of ${settings.dmCap} reached for $app. Warn the owner.")
         }

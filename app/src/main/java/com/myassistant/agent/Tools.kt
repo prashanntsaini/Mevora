@@ -110,6 +110,10 @@ class Tools(
         .put(tool("home", "Go to the home screen."))
         .put(tool("wait_for_text", "Wait until some text is visible.",
             Param("text", "string", "Text to wait for"), Param("seconds", "integer", "At most 20")))
+        .put(tool("fill_otp", "Fill the OTP that just arrived by SMS into the box. You never see the code.",
+            Param("node", "integer", "The OTP box, or the first of the digit boxes")))
+        .put(tool("wait_for_owner", "Pause while the owner does a step only they can do (captcha, OTP, password, login). Returns when they say done.",
+            Param("message", "string", "What to do, in the owner's language")))
         .put(tool("remember", "Save a fact or preference the owner asked you to remember, for example a nickname, a favourite or a frequent contact.",
             Param("key", "string", "Short label, for example 'mom number' or 'favourite singer'"),
             Param("value", "string", "What to remember")))
@@ -160,6 +164,13 @@ class Tools(
     /** Told the tool's name just before it runs, so the screen can show what is happening. */
     var onToolStart: ((String) -> Unit)? = null
 
+    /** Shows Mevora's short progress line in the bubble. */
+    val narration: String get() = ui.statusText
+
+    fun narrate(text: String) {
+        if (text.isNotBlank()) ui.statusText = text.trim().take(80)
+    }
+
     suspend fun execute(name: String, input: JSONObject): ActionResult = try {
         onToolStart?.invoke(name)
         when (name) {
@@ -184,6 +195,11 @@ class Tools(
             "back" -> ui.global(AccessibilityService.GLOBAL_ACTION_BACK, "Went back.")
             "home" -> ui.global(AccessibilityService.GLOBAL_ACTION_HOME, "Went home.")
             "wait_for_text" -> withArg(input, "text") { ui.waitForText(it, input.optInt("seconds", 8)) }
+            "fill_otp" -> ui.fillOtp(node(input))
+            "wait_for_owner" -> withArg(input, "message") {
+                if (confirmer.confirm(it, it)) ActionResult(true, "Owner says it is done. Read the screen and continue.")
+                else ActionResult(false, "The owner did not finish it. Stop and say what is left.")
+            }
             "youtube_search" -> withArg(input, "query") { phone.openUrl(Links.youtubeSearch(it)) }
             "search_contact" -> withArg(input, "query") { searchContact(it) }
             "phone_call" -> withArg(input, "number") { phoneCall(it) }

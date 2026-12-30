@@ -55,6 +55,7 @@ class OpenAiAgentLoop(
                 // Echo the calls back exactly as received (Gemini needs its hidden fields kept).
                 val content = if (reply.isNull("content")) "" else reply.optString("content", "")
                 messages.put(JSONObject().put("role", "assistant").put("content", content).put("tool_calls", calls))
+                tools.narrate(content)
                 for (i in 0 until calls.length()) {
                     val call = calls.getJSONObject(i)
                     val function = call.getJSONObject("function")

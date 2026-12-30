@@ -11,6 +11,10 @@ data class SeenNotification(val packageName: String, val app: String, val title:
 /** The last notifications that arrived, kept in memory only. They are gone when the app process ends. */
 object NotificationStore {
     private const val MAX = 60
+
+    /** Latest login code from the SMS app. Stays on the phone: never sent to the model. */
+    class Otp(val code: String, val sender: String, val time: Long)
+    @Volatile var otp: Otp? = null
     private val items = ArrayDeque<SeenNotification>()
 
     @Synchronized
@@ -55,6 +59,9 @@ class AssistantNotificationListener : NotificationListenerService() {
         val text = (extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(android.app.Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
+        if (packageName == android.provider.Telephony.Sms.getDefaultSmsPackage(this)) {
+            UiPolicy.otpIn("$title $text")?.let { NotificationStore.otp = NotificationStore.Otp(it, title.take(30), sbn.postTime) }
+        }
         val label = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault(packageName)

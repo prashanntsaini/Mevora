@@ -724,6 +724,7 @@ private fun ScreenPage(draft: Settings, onChange: (Settings) -> Unit) {
     Field("Daily follows per app", draft.followCap.toString()) {
         onChange(draft.copy(followCap = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0))
     }
+    SwitchRow("Control all apps", "Banking and payment apps stay blocked", draft.controlAllApps) { onChange(draft.copy(controlAllApps = it)) }
     Label("Screen control apps (${draft.allowedApps.size})")
     Hint("The assistant can read and tap only in these apps. Do not enable banking, payment, SMS or password apps.")
     val apps = remember {
